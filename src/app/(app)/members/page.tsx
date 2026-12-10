@@ -7,7 +7,6 @@ import Link from 'next/link';
 import Decimal from 'decimal.js';
 import { AddMemberModal } from './add-member-modal';
 import { AddExistingMemberModal } from './add-existing-member-modal';
-import { ResetAllRecordsModal } from './reset-all-modal';
 
 export const runtime = 'nodejs';
 
@@ -94,7 +93,6 @@ export default async function MembersPage({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <ResetAllRecordsModal />
           <AddExistingMemberModal />
           <AddMemberModal />
         </div>

@@ -4,7 +4,6 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 import {
   calculateMemberFinancialSummary,
   allocateMemberPayment,
@@ -175,7 +174,7 @@ export function PaymentForm({
   const [amount, setAmount] = useState('1000');
   const [method, setMethod] = useState('CASH');
   const [receiptNo, setReceiptNo] = useState(`RCP-${Math.floor(100000 + Math.random() * 900000)}`);
-  const [paymentDate, setPaymentDate] = useState<string>(() => new Date().toISOString());
+  const [paymentDate] = useState<string>(() => new Date().toISOString());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -517,7 +516,7 @@ export function PaymentForm({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="space-y-1">
               <label className="text-xs font-semibold">Amount (NPR) *</label>
               <input
@@ -554,24 +553,6 @@ export function PaymentForm({
                 value={receiptNo}
                 onChange={(e) => setReceiptNo(e.target.value)}
                 className="h-9 w-full rounded border bg-background px-3 text-sm font-mono"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold">Payment Date (BS) *</label>
-                <span className="text-[9px] font-mono font-medium text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300">
-                  Dev Only (Backdate)
-                </span>
-              </div>
-              <NepaliDatePicker
-                name="devPaymentDate"
-                placeholder="Select Date (BS)"
-                popoverAlign="right"
-                onChange={(adDate) => {
-                  const d = new Date(`${adDate}T12:00:00.000Z`);
-                  setPaymentDate(d.toISOString());
-                }}
               />
             </div>
           </div>

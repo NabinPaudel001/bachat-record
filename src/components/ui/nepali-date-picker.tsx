@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import NepaliDate from 'nepali-date-converter';
-import { Calendar, ChevronLeft, ChevronRight, Check } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Check, X } from 'lucide-react';
 
 export const BS_MONTHS = [
   'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashoj',
@@ -129,6 +129,7 @@ export interface NepaliDatePickerProps {
   defaultBsDay?: number;
   required?: boolean;
   disabled?: boolean;
+  allowEmpty?: boolean;
   placeholder?: string;
   className?: string;
   popoverAlign?: 'left' | 'center' | 'right';
@@ -144,6 +145,7 @@ export function NepaliDatePicker({
   defaultBsDay,
   required = false,
   disabled = false,
+  allowEmpty = false,
   placeholder = 'Select Nepali Date',
   className = '',
   popoverAlign = 'left',
@@ -164,8 +166,8 @@ export function NepaliDatePicker({
     if (defaultBsYear && defaultBsMonth && defaultBsDay) {
       return { year: defaultBsYear, month: defaultBsMonth, day: defaultBsDay };
     }
-    return todayBS;
-  }, [value, defaultBsYear, defaultBsMonth, defaultBsDay, todayBS]);
+    return allowEmpty ? null : todayBS;
+  }, [value, defaultBsYear, defaultBsMonth, defaultBsDay, allowEmpty, todayBS]);
 
   const [selectedBs, setSelectedBs] = useState<{ year: number; month: number; day: number } | null>(initialDate);
   const [viewYear, setViewYear] = useState<number>(initialDate?.year ?? todayBS.year);
@@ -180,8 +182,10 @@ export function NepaliDatePicker({
         setViewYear(parsed.year);
         setViewMonth(parsed.month);
       }
+    } else if (allowEmpty && value === '') {
+      setSelectedBs(null);
     }
-  }, [value]);
+  }, [value, allowEmpty]);
 
   // Notify parent on initial mount if controlled onChange is provided and date is selected
   const hasNotifiedInitial = useRef(false);
@@ -313,7 +317,32 @@ export function NepaliDatePicker({
             placeholder
           )}
         </span>
-        <Calendar className="h-4 w-4 text-muted-foreground shrink-0 ml-2" />
+        <div className="flex items-center gap-1 shrink-0 ml-2">
+          {allowEmpty && selectedBs && !disabled && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label="Clear date"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedBs(null);
+                onChange?.('', 0, 0, 0, '');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setSelectedBs(null);
+                  onChange?.('', 0, 0, 0, '');
+                }
+              }}
+              className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </span>
+          )}
+          <Calendar className="h-4 w-4 text-muted-foreground" />
+        </div>
       </button>
 
       {/* Hidden inputs for form data submission */}

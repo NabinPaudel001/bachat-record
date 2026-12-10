@@ -30,6 +30,7 @@ export async function waiveFineAction(params: {
         waivedAmount: updated.waivedAmount,
         status: updated.status,
         reason: params.reason,
+        waivedBy: { id: admin.id, name: admin.name, email: admin.email, role: admin.role },
       },
     });
 

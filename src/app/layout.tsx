@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Bachat Record — Group Savings Tracker",
-  description: "Group Savings, Loan & Investment Tracker for Nepali savings groups",
+  title: "Magar Maitri Bachat Samuha — Group Savings Tracker",
+  description: "Group Savings, Loan & Investment Tracker for Magar Maitri Bachat Samuha",
 };
 
 export default function RootLayout({

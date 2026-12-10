@@ -3,6 +3,8 @@ import { formatNPR } from '@/lib/format';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { requireRole } from '@/server/auth/rbac';
+import { auditLog } from '@/server/audit';
+import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 import { revalidatePath } from 'next/cache';
 import { Role } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -18,21 +20,33 @@ export default async function OtherAssetsPage() {
 
   async function addOtherAssetAction(formData: FormData) {
     'use server';
-    await requireRole(Role.ADMIN, Role.TREASURER);
+    const user = await requireRole(Role.ADMIN, Role.TREASURER);
     const name = formData.get('name') as string;
     const cost = Number(formData.get('cost'));
     const acquiredOn = new Date(formData.get('acquiredOn') as string);
     const notes = formData.get('notes') as string;
 
-    if (!name || cost <= 0) return;
+    if (!name || cost <= 0 || isNaN(acquiredOn.getTime())) return;
 
-    await prisma.otherAsset.create({
+    const asset = await prisma.otherAsset.create({
       data: {
         name,
         cost: new Decimal(cost),
         currentValue: new Decimal(cost),
         acquiredOn,
         notes,
+      },
+    });
+
+    await auditLog({
+      userId: user.id,
+      action: 'ADD_OTHER_ASSET',
+      entity: 'OtherAsset',
+      entityId: asset.id,
+      after: {
+        name: asset.name,
+        cost: asset.cost.toString(),
+        acquiredOn: asset.acquiredOn.toISOString().split('T')[0],
       },
     });
 
@@ -76,16 +90,7 @@ export default async function OtherAssetsPage() {
                   className="h-9 w-full rounded border bg-background px-3 text-sm font-mono"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Acquired Date *</label>
-                <input
-                  type="date"
-                  name="acquiredOn"
-                  required
-                  defaultValue={new Date().toISOString().split('T')[0]}
-                  className="h-9 w-full rounded border bg-background px-3 text-sm"
-                />
-              </div>
+              <NepaliDatePicker name="acquiredOn" label="Acquired Date" required />
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Notes / Location</label>
                 <input

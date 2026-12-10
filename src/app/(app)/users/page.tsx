@@ -1,5 +1,6 @@
 import { prisma } from '@/server/db';
 import { requireRole } from '@/server/auth/rbac';
+import { auditLog } from '@/server/audit';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,7 @@ export default async function UsersPage() {
 
   async function createStaffAction(formData: FormData) {
     'use server';
-    await requireRole(Role.ADMIN);
+    const admin = await requireRole(Role.ADMIN);
 
     const name = formData.get('name') as string;
     const email = (formData.get('email') as string).toLowerCase().trim();
@@ -29,7 +30,7 @@ export default async function UsersPage() {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    await prisma.user.create({
+    const created = await prisma.user.create({
       data: {
         name,
         email,
@@ -38,16 +39,33 @@ export default async function UsersPage() {
       },
     });
 
+    await auditLog({
+      userId: admin.id,
+      action: 'CREATE_STAFF_USER',
+      entity: 'User',
+      entityId: created.id,
+      after: { name: created.name, email: created.email, role: created.role },
+    });
+
     revalidatePath('/users');
   }
 
   async function toggleUserActiveAction(userId: string, currentActive: boolean) {
     'use server';
-    await requireRole(Role.ADMIN);
+    const admin = await requireRole(Role.ADMIN);
 
-    await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id: userId },
       data: { active: !currentActive },
+    });
+
+    await auditLog({
+      userId: admin.id,
+      action: 'TOGGLE_USER_ACTIVE',
+      entity: 'User',
+      entityId: userId,
+      before: { active: currentActive },
+      after: { name: updated.name, email: updated.email, active: updated.active },
     });
 
     revalidatePath('/users');

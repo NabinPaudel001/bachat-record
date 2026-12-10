@@ -16,41 +16,51 @@ export default async function FinesPage({
   const user = await requireRole(Role.ADMIN, Role.TREASURER, Role.HELPER);
   const isAdmin = user.role === Role.ADMIN;
 
-  const finesRaw = await prisma.fine.findMany({
-    where: {
-      type: type ? (type as 'CONTRIBUTION' | 'LOAN_INTEREST') : undefined,
-      status: status ? (status as 'PENDING' | 'PARTIAL' | 'PAID' | 'WAIVED') : undefined,
-      member: search
-        ? {
-            OR: [
-              { fullName: { contains: search, mode: 'insensitive' } },
-              { memberNo: { contains: search, mode: 'insensitive' } },
-              { phone: { contains: search, mode: 'insensitive' } },
-            ],
-          }
-        : undefined,
-    },
-    include: {
-      member: { select: { id: true, memberNo: true, fullName: true, phone: true } },
-    },
-    orderBy: { postedOn: 'desc' },
-  });
+  const [finesRaw, users] = await Promise.all([
+    prisma.fine.findMany({
+      where: {
+        type: type ? (type as 'CONTRIBUTION' | 'LOAN_INTEREST') : undefined,
+        status: status ? (status as 'PENDING' | 'PARTIAL' | 'PAID' | 'WAIVED') : undefined,
+        member: search
+          ? {
+              OR: [
+                { fullName: { contains: search, mode: 'insensitive' } },
+                { memberNo: { contains: search, mode: 'insensitive' } },
+                { phone: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : undefined,
+      },
+      include: {
+        member: { select: { id: true, memberNo: true, fullName: true, phone: true } },
+      },
+      orderBy: { postedOn: 'desc' },
+    }),
+    prisma.user.findMany({ select: { id: true, name: true, role: true } }),
+  ]);
 
-  const fines: FineData[] = finesRaw.map((f) => ({
-    id: f.id,
-    type: f.type,
-    amount: Number(f.amount),
-    paidAmount: Number(f.paidAmount),
-    waivedAmount: Number(f.waivedAmount),
-    postedOn: f.postedOn.toISOString().split('T')[0],
-    status: f.status,
-    member: {
-      id: f.member.id,
-      memberNo: f.member.memberNo,
-      fullName: f.member.fullName,
-      phone: f.member.phone,
-    },
-  }));
+  const userMap = new Map(users.map((u) => [u.id, u]));
+
+  const fines: FineData[] = finesRaw.map((f) => {
+    const waivedBy = f.waivedById ? userMap.get(f.waivedById) : undefined;
+    return {
+      id: f.id,
+      type: f.type,
+      amount: Number(f.amount),
+      paidAmount: Number(f.paidAmount),
+      waivedAmount: Number(f.waivedAmount),
+      postedOn: f.postedOn.toISOString().split('T')[0],
+      status: f.status,
+      waivedByName: waivedBy ? `${waivedBy.name} (${waivedBy.role})` : f.waivedById ?? null,
+      waiveReason: f.waiveReason ?? null,
+      member: {
+        id: f.member.id,
+        memberNo: f.member.memberNo,
+        fullName: f.member.fullName,
+        phone: f.member.phone,
+      },
+    };
+  });
 
   return (
     <div className="space-y-6">

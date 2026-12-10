@@ -1,6 +1,7 @@
 import { prisma } from '@/server/db';
 import { requireRole } from '@/server/auth/rbac';
 import { getAllSettings, updateSetting } from '@/server/settings';
+import { auditLog } from '@/server/audit';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,7 +21,7 @@ export default async function SettingsPage() {
 
   async function updateSettingAction(formData: FormData) {
     'use server';
-    await requireRole(Role.ADMIN);
+    const user = await requireRole(Role.ADMIN);
 
     const contributionFine = Number(formData.get('contributionFine'));
     const loanInterestFine = Number(formData.get('loanInterestFine'));
@@ -38,6 +39,21 @@ export default async function SettingsPage() {
     await updateSetting('allowReserveDraw', allowReserveDraw);
     await updateSetting('helperPaymentsNeedApproval', helperNeedApproval);
 
+    await auditLog({
+      userId: user.id,
+      action: 'UPDATE_SETTINGS',
+      entity: 'Setting',
+      after: {
+        contributionFine,
+        loanInterestFine,
+        contributionGraceDay,
+        loanInterestGraceDay,
+        bonusIncludesUnpaid,
+        allowReserveDraw,
+        helperPaymentsNeedApproval: helperNeedApproval,
+      },
+    });
+
     revalidatePath('/settings');
   }
 
@@ -49,7 +65,7 @@ export default async function SettingsPage() {
     const effectiveFrom = new Date(formData.get('effectiveFrom') as string);
     const reason = formData.get('reason') as string;
 
-    await prisma.rateHistory.create({
+    const rate = await prisma.rateHistory.create({
       data: {
         type,
         ratePercent: new Decimal(ratePercent),
@@ -57,6 +73,14 @@ export default async function SettingsPage() {
         reason,
         createdById: user.id,
       },
+    });
+
+    await auditLog({
+      userId: user.id,
+      action: 'ADD_RATE_HISTORY',
+      entity: 'RateHistory',
+      entityId: rate.id,
+      after: { type, ratePercent, effectiveFrom: effectiveFrom.toISOString().split('T')[0], reason },
     });
 
     revalidatePath('/settings');

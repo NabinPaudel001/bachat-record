@@ -507,3 +507,29 @@ model CronRun {
 
   @@unique([job, runDate])
 }
+
+model Donation {
+  id          String          @id @default(cuid())
+  title       String
+  description String?
+  createdById String
+  createdAt   DateTime        @default(now())
+  entries     DonationEntry[]
+
+  @@index([createdAt])
+}
+
+model DonationEntry {
+  id            String   @id @default(cuid())
+  donationId    String
+  donation      Donation @relation(fields: [donationId], references: [id], onDelete: Cascade)
+  memberId      String?
+  donorName     String
+  contactNumber String?
+  amount        Decimal  @db.Decimal(14, 2)
+  remarks       String?
+  recordedById  String
+  createdAt     DateTime @default(now())
+
+  @@index([donationId, createdAt])
+}

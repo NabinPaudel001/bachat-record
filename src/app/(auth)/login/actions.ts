@@ -1,6 +1,8 @@
 'use server';
 
 import { signIn } from '@/server/auth';
+import { prisma } from '@/server/db';
+import { auditLog } from '@/server/audit';
 import { AuthError } from 'next-auth';
 
 export async function login(formData: FormData): Promise<{ error?: string } | undefined> {
@@ -17,6 +19,19 @@ export async function login(formData: FormData): Promise<{ error?: string } | un
       password,
       redirect: false,
     });
+    const dbUser = await prisma.user.findUnique({
+      where: { email: email.toLowerCase().trim() },
+      select: { id: true, name: true, email: true, role: true },
+    });
+    if (dbUser) {
+      await auditLog({
+        userId: dbUser.id,
+        action: 'USER_LOGIN',
+        entity: 'User',
+        entityId: dbUser.id,
+        after: { name: dbUser.name, email: dbUser.email, role: dbUser.role },
+      });
+    }
     return undefined;
   } catch (error) {
     if (error instanceof AuthError) {

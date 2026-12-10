@@ -8,7 +8,6 @@ import { notFound } from 'next/navigation';
 import { Role } from '@prisma/client';
 import { CloseAccountModal } from './close-account-modal';
 import { EditMemberModal } from './edit-member-modal';
-import { RemoveMemberModal } from './remove-member-modal';
 import { PrintButton } from '@/components/ui/print-button';
 
 export const runtime = 'nodejs';
@@ -107,13 +106,6 @@ export default async function MemberDetailPage({
                 </>
               )}
             </>
-          )}
-          {isAdmin && (
-            <RemoveMemberModal
-              memberId={member.id}
-              memberNo={member.memberNo}
-              fullName={member.fullName}
-            />
           )}
         </div>
       </div>
@@ -410,7 +402,7 @@ export default async function MemberDetailPage({
         <Card className="print:shadow-none print:border-none p-6">
           <div className="flex justify-between items-start border-b pb-4 mb-4">
             <div>
-              <h2 className="text-xl font-bold">Bachat Record — Member Statement</h2>
+              <h2 className="text-xl font-bold">Magar Maitri Bachat Samuha — Member Statement</h2>
               <p className="text-sm text-muted-foreground mt-1">
                 Member: {member.fullName} ({member.memberNo}) • Class {member.memberClass}
               </p>

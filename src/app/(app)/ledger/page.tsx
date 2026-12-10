@@ -4,6 +4,7 @@ import { formatNPR } from '@/lib/format';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Role } from '@prisma/client';
+import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 import { ReverseJournalModal } from './reverse-modal';
 
 export const runtime = 'nodejs';
@@ -57,20 +58,22 @@ export default async function LedgerPage({
           <form method="GET" className="flex flex-wrap items-center gap-3 text-sm">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold">From:</span>
-              <input
-                type="date"
+              <NepaliDatePicker
                 name="from"
-                defaultValue={from ?? ''}
-                className="h-9 rounded border bg-background px-3 text-xs"
+                value={from ?? ''}
+                allowEmpty
+                placeholder="From (BS Date)"
+                className="min-w-[210px]"
               />
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold">To:</span>
-              <input
-                type="date"
+              <NepaliDatePicker
                 name="to"
-                defaultValue={to ?? ''}
-                className="h-9 rounded border bg-background px-3 text-xs"
+                value={to ?? ''}
+                allowEmpty
+                placeholder="To (BS Date)"
+                className="min-w-[210px]"
               />
             </div>
             <select

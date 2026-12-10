@@ -1,5 +1,10 @@
 import { prisma } from '@/server/db';
+import { requireRole } from '@/server/auth/rbac';
 import { syncAllFinancials } from '@/server/services/syncService';
+import { formatNPR } from '@/lib/format';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Role } from '@prisma/client';
 import { PaymentForm } from './payment-form';
 
 export const runtime = 'nodejs';
@@ -10,11 +15,13 @@ export default async function RecordPaymentPage({
   searchParams: Promise<{ memberId?: string }>;
 }) {
   const { memberId } = await searchParams;
+  const currentUser = await requireRole(Role.ADMIN, Role.TREASURER, Role.HELPER);
 
   // Auto-sync active members' 2083 dues, daily loan interest accruals, and missed fines
   await syncAllFinancials();
 
-  const members = await prisma.member.findMany({
+  const [members, recentPayments, staffUsers] = await Promise.all([
+    prisma.member.findMany({
     where: { status: 'ACTIVE' },
     select: {
       id: true,
@@ -68,15 +75,33 @@ export default async function RecordPaymentPage({
       },
     },
     orderBy: { memberNo: 'asc' },
-  });
+  }),
+    prisma.payment.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+      include: {
+        member: { select: { memberNo: true, fullName: true } },
+      },
+    }),
+    prisma.user.findMany({
+      select: { id: true, name: true, role: true },
+    }),
+  ]);
+
+  const userMap = new Map(staffUsers.map((u) => [u.id, u]));
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Record Payment</h1>
-        <p className="text-sm text-muted-foreground">
-          Post payments with real-time member records, priority deduction, and automatic allocation preview
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Record Payment</h1>
+          <p className="text-sm text-muted-foreground">
+            Post payments with real-time member records, priority deduction, and automatic allocation preview
+          </p>
+        </div>
+        <div className="text-xs px-3 py-1.5 rounded-md border bg-muted/40 text-muted-foreground">
+          Recording as: <span className="font-semibold text-foreground">{currentUser.name}</span> ({currentUser.role})
+        </div>
       </div>
 
       <PaymentForm
@@ -120,6 +145,88 @@ export default async function RecordPaymentPage({
         }))}
         defaultMemberId={memberId}
       />
+
+      <Card>
+        <CardHeader className="p-4 border-b">
+          <CardTitle className="text-sm font-semibold">Recent Recorded Payments</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-muted/40 border-b uppercase text-muted-foreground">
+              <tr>
+                <th className="p-3">Receipt</th>
+                <th className="p-3">Member</th>
+                <th className="p-3">Kind / Method</th>
+                <th className="p-3 text-right">Amount</th>
+                <th className="p-3">Date</th>
+                <th className="p-3">Recorded By</th>
+                <th className="p-3">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {recentPayments.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-4 text-center text-muted-foreground">
+                    No payments recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                recentPayments.map((p) => {
+                  const enteredBy = userMap.get(p.enteredById);
+                  const approvedBy = p.approvedById ? userMap.get(p.approvedById) : undefined;
+                  return (
+                    <tr key={p.id} className="hover:bg-muted/20">
+                      <td className="p-3 font-mono font-medium">{p.receiptNo}</td>
+                      <td className="p-3">
+                        <span className="font-medium">{p.member.fullName}</span>
+                        <span className="ml-1 text-muted-foreground">({p.member.memberNo})</span>
+                      </td>
+                      <td className="p-3 text-muted-foreground">
+                        {p.kind} • {p.method}
+                      </td>
+                      <td className="p-3 text-right font-mono font-semibold text-emerald-600">
+                        {formatNPR(p.amount.toString())}
+                      </td>
+                      <td className="p-3 font-mono text-muted-foreground">
+                        {p.paymentDate.toISOString().split('T')[0]}
+                      </td>
+                      <td className="p-3">
+                        {enteredBy ? (
+                          <div>
+                            <span className="font-medium">{enteredBy.name}</span>
+                            <span className="ml-1 text-[10px] text-muted-foreground">({enteredBy.role})</span>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-muted-foreground">{p.enteredById}</span>
+                        )}
+                        {approvedBy && approvedBy.id !== p.enteredById && (
+                          <div className="text-[10px] text-muted-foreground">
+                            Approved: {approvedBy.name}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <Badge
+                          variant={
+                            p.status === 'POSTED'
+                              ? 'success'
+                              : p.status === 'VOIDED'
+                              ? 'destructive'
+                              : 'warning'
+                          }
+                          className="text-[10px]"
+                        >
+                          {p.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

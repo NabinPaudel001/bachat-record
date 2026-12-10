@@ -21,6 +21,7 @@ import {
   Settings,
   UserCog,
   ScrollText,
+  HeartHandshake,
   Menu,
   X,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ export const navItems: NavItem[] = [
   { title: 'Other Assets', href: '/assets', icon: Package },
   { title: 'Ledger', href: '/ledger', icon: BookOpen },
   { title: 'Expenses & Income', href: '/expenses', icon: Receipt },
+  { title: 'Donation Record', href: '/donations', icon: HeartHandshake },
   { title: 'Calculators', href: '/calculators', icon: Calculator },
   { title: 'Distributions', href: '/distributions', icon: PieChart },
   { title: 'Reports', href: '/reports', icon: FileText },
@@ -66,8 +68,8 @@ export function Sidebar({ userRole }: { userRole?: string }) {
     <>
       {/* Mobile Top Bar with Hamburger */}
       <div className="md:hidden flex items-center justify-between p-4 border-b bg-card">
-        <Link href="/dashboard" className="font-bold text-lg text-primary">
-          Bachat Record
+        <Link href="/dashboard" className="font-bold text-base text-primary truncate">
+          Magar Maitri Bachat Samuha
         </Link>
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
@@ -95,12 +97,11 @@ export function Sidebar({ userRole }: { userRole?: string }) {
       >
         <div className="p-4 border-b hidden md:block">
           <Link href="/dashboard" className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm">
-              BR
+            <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-sm shrink-0">
+              MM
             </div>
-            <div>
-              <div className="font-bold text-base leading-tight">Bachat Record</div>
-              <div className="text-xs text-muted-foreground">Group Savings & Loan</div>
+            <div className="min-w-0">
+              <div className="font-bold text-sm leading-tight">Magar Maitri Bachat Samuha</div>
             </div>
           </Link>
         </div>

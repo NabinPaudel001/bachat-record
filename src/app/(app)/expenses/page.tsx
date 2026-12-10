@@ -3,6 +3,7 @@ import { formatNPR } from '@/lib/format';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { recordExpenseAction, recordIncomeAction } from './actions';
 import { Button } from '@/components/ui/button';
+import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 
 export const runtime = 'nodejs';
 
@@ -39,16 +40,7 @@ export default async function ExpensesPage() {
             }}
           >
             <CardContent className="p-4 space-y-3 text-sm">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Expense Date *</label>
-                <input
-                  type="date"
-                  name="date"
-                  required
-                  defaultValue={new Date().toISOString().split('T')[0]}
-                  className="h-9 w-full rounded border bg-background px-3 text-sm"
-                />
-              </div>
+              <NepaliDatePicker name="date" label="Expense Date" required />
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Amount (NPR) *</label>
                 <input
@@ -97,16 +89,7 @@ export default async function ExpensesPage() {
             }}
           >
             <CardContent className="p-4 space-y-3 text-sm">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold">Income Date *</label>
-                <input
-                  type="date"
-                  name="date"
-                  required
-                  defaultValue={new Date().toISOString().split('T')[0]}
-                  className="h-9 w-full rounded border bg-background px-3 text-sm"
-                />
-              </div>
+              <NepaliDatePicker name="date" label="Income Date" required />
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Amount (NPR) *</label>
                 <input

@@ -15,6 +15,8 @@ export interface FineData {
   waivedAmount: number;
   postedOn: string;
   status: string;
+  waivedByName?: string | null;
+  waiveReason?: string | null;
   member: {
     id: string;
     memberNo: string;
@@ -168,7 +170,13 @@ export function FinesList({
                             {formatNPR(f.paidAmount)}
                           </td>
                           <td className="p-3 text-right font-mono text-muted-foreground">
-                            {formatNPR(f.waivedAmount)}
+                            <div>{formatNPR(f.waivedAmount)}</div>
+                            {f.waivedAmount > 0 && f.waivedByName && (
+                              <div className="text-[10px] font-sans text-muted-foreground mt-0.5">
+                                By: {f.waivedByName}
+                                {f.waiveReason ? ` — "${f.waiveReason}"` : ''}
+                              </div>
+                            )}
                           </td>
                           <td className="p-3 text-right font-mono font-bold text-orange-600">
                             {formatNPR(rem)}

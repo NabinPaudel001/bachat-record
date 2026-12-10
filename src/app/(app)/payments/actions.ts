@@ -41,7 +41,15 @@ export async function recordPaymentAction(params: {
       action: 'RECORD_PAYMENT',
       entity: 'Payment',
       entityId: payment.id,
-      after: { receiptNo: payment.receiptNo, amount: payment.amount, status: payment.status },
+      after: {
+        receiptNo: payment.receiptNo,
+        memberId: params.memberId,
+        kind: payment.kind,
+        amount: payment.amount,
+        method: payment.method,
+        status: payment.status,
+        recordedBy: { id: user.id, name: user.name, email: user.email, role: user.role },
+      },
     });
 
     revalidatePath('/payments');
