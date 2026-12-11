@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { bsFromAd, bsMonthRange, graceEndOf, bsMonthDays } from './bs';
+import { bsFromAd, adFromBs, bsMonthRange, graceEndOf, bsMonthDays } from './bs';
 
 export interface LoanFine {
   id: string;
@@ -327,4 +327,31 @@ export function generateLoanInterestPeriods(
   }
 
   return periods;
+}
+
+export const LOAN_SERVICE_CHARGE_RATE = new Decimal('0.01');
+export const LOAN_SERVICE_CHARGE_MIN = new Decimal('500');
+
+/**
+ * Calculate loan disbursement or annual renewal service charge:
+ * 1% of principal amount or NPR 500 flat, whichever is higher.
+ */
+export function calculateLoanServiceCharge(
+  principalAmount: Decimal | string | number
+): Decimal {
+  const amt = new Decimal(principalAmount.toString());
+  if (amt.lte(0)) return new Decimal(0);
+  const percentFee = amt.mul(LOAN_SERVICE_CHARGE_RATE).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  return Decimal.max(percentFee, LOAN_SERVICE_CHARGE_MIN);
+}
+
+/**
+ * Compute the next annual renewal date (+1 Bikram Sambat year from the given date).
+ */
+export function computeNextRenewalDate(fromDate: Date | string): Date {
+  const bs = bsFromAd(fromDate);
+  const nextYear = Math.min(2090, bs.year + 1);
+  const maxDay = bsMonthDays(nextYear, bs.month);
+  const clampedDay = Math.min(bs.day, maxDay);
+  return adFromBs(nextYear, bs.month, clampedDay);
 }

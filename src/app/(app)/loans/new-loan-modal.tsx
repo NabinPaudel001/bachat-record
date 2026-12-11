@@ -115,6 +115,14 @@ export function NewLoanModal({
                       onChange={(e) => setAmount(e.target.value)}
                       className="h-9 w-full rounded border bg-background px-3 text-sm font-mono"
                     />
+                    {Number(amount) > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Service charge on disbursement (1% or min Rs. 500):{' '}
+                        <span className="font-mono font-semibold text-foreground">
+                          Rs. {Math.max(Math.round(Number(amount) * 0.01 * 100) / 100, 500).toLocaleString()}
+                        </span>
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-semibold">Purpose</label>

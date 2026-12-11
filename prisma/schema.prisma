@@ -270,6 +270,9 @@ model Loan {
   rateAtStart          Decimal              @db.Decimal(7, 4)
   purpose              String?
   disbursedOn          DateTime?            @db.Date
+  lastRenewedOn        DateTime?            @db.Date
+  nextRenewalOn        DateTime?            @db.Date
+  renewalCount         Int                  @default(0)
   status               LoanStatus           @default(PENDING_APPROVAL)
   approvedById         String?
   closedOn             DateTime?            @db.Date

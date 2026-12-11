@@ -7,7 +7,9 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Role } from '@prisma/client';
 import { CapitaliseModal } from './capitalise-modal';
+import { RenewLoanModal } from './renew-modal';
 import { ApproveLoanButton } from '../approve-button';
+import { computeNextRenewalDate, calculateLoanServiceCharge } from '@/server/engines/loans';
 
 export const runtime = 'nodejs';
 
@@ -32,6 +34,20 @@ export default async function LoanDetailPage({
   if (!loan) notFound();
 
   const isAdmin = user.role === Role.ADMIN;
+  const canRenew = user.role === Role.ADMIN || user.role === Role.TREASURER;
+
+  const effectiveNextRenewal =
+    loan.nextRenewalOn ??
+    (loan.status === 'ACTIVE' && (loan.lastRenewedOn || loan.disbursedOn)
+      ? computeNextRenewalDate((loan.lastRenewedOn ?? loan.disbursedOn)!)
+      : null);
+  const nextRenewalLabel = effectiveNextRenewal
+    ? effectiveNextRenewal.toISOString().split('T')[0]
+    : 'Not scheduled';
+  const daysUntilRenewal = effectiveNextRenewal
+    ? Math.ceil((effectiveNextRenewal.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+    : null;
+  const renewalServiceCharge = calculateLoanServiceCharge(loan.principalOutstanding);
 
   // Calculate unpaid accrued interest
   let totalUnpaidInterest = 0;
@@ -91,6 +107,14 @@ export default async function LoanDetailPage({
               >
                 Record Repayment
               </Link>
+              {canRenew && Number(loan.principalOutstanding) > 0 && (
+                <RenewLoanModal
+                  loanId={loan.id}
+                  loanNo={loan.loanNo}
+                  principalOutstanding={Number(loan.principalOutstanding)}
+                  nextRenewalLabel={nextRenewalLabel}
+                />
+              )}
               {isAdmin && totalUnpaidInterest > 0 && (
                 <CapitaliseModal
                   loanId={loan.id}
@@ -164,6 +188,24 @@ export default async function LoanDetailPage({
             <p>
               <strong className="text-foreground">Rate Policy:</strong> Global floating rate. Rate adjustments apply to all active loans automatically from their effective date.
             </p>
+            <p>
+              <strong className="text-foreground">Service Charge Policy:</strong> 1% of principal or NPR 500 flat (whichever is higher) on disbursement and each annual renewal.
+            </p>
+            {loan.status === 'ACTIVE' && (
+              <p>
+                <strong className="text-foreground">Annual Renewal:</strong>{' '}
+                Next due <span className="font-mono">{nextRenewalLabel}</span>
+                {daysUntilRenewal !== null && daysUntilRenewal <= 0 && (
+                  <Badge variant="destructive" className="ml-2 text-[10px]">Overdue</Badge>
+                )}
+                {daysUntilRenewal !== null && daysUntilRenewal > 0 && daysUntilRenewal <= 30 && (
+                  <Badge variant="warning" className="ml-2 text-[10px]">Due in {daysUntilRenewal}d</Badge>
+                )}
+                {' '}• Renewals completed: <span className="font-mono">{loan.renewalCount}</span>
+                {loan.lastRenewedOn && ` (Last: ${loan.lastRenewedOn.toISOString().split('T')[0]})`}
+                {' '}• Next renewal fee: <span className="font-mono">{formatNPR(renewalServiceCharge.toString())}</span>
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -202,8 +244,10 @@ export default async function LoanDetailPage({
                         variant={
                           ev.type === 'CAPITALISE'
                             ? 'warning'
-                            : ev.type === 'DISBURSE'
+                            : ev.type === 'DISBURSE' || ev.type === 'RENEW'
                             ? 'default'
+                            : ev.type === 'SERVICE_CHARGE'
+                            ? 'secondary'
                             : 'success'
                         }
                         className="text-[10px]"

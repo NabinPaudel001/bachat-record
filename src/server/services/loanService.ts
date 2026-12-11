@@ -1,5 +1,10 @@
 import { prisma } from '@/server/db';
-import { validateGuarantors, capitalise } from '@/server/engines/loans';
+import {
+  validateGuarantors,
+  capitalise,
+  calculateLoanServiceCharge,
+  computeNextRenewalDate,
+} from '@/server/engines/loans';
 import { postJournal } from './ledgerService';
 import Decimal from 'decimal.js';
 import { LoanStatus, Role } from '@prisma/client';
@@ -165,6 +170,9 @@ export async function approveAndDisburseLoan(params: {
     const finalPurpose =
       params.purpose !== undefined ? params.purpose : loan.purpose;
 
+    const serviceCharge = calculateLoanServiceCharge(finalAmount);
+    const nextRenewalOn = computeNextRenewalDate(params.disbursementDate);
+
     // 1. Post Disbursement Journal:
     // Debit 1200 Loans Receivable
     // Credit 1000 Cash
@@ -183,7 +191,25 @@ export async function approveAndDisburseLoan(params: {
       tx
     );
 
-    // 2. Record LoanEvent DISBURSE
+    // 1b. Post Service Charge Journal (1% or NPR 500 min):
+    // Debit 1000 Cash
+    // Credit 4300 Other Income
+    const chargeJournal = await postJournal(
+      {
+        date: params.disbursementDate,
+        description: `Loan Disbursement Service Charge - Loan ${loan.loanNo} (${loan.borrower.fullName})`,
+        refType: 'LOAN',
+        refId: loan.id,
+        createdById: params.adminUser.id,
+        lines: [
+          { accountCode: '1000', debit: serviceCharge, memberId: loan.borrowerId },
+          { accountCode: '4300', credit: serviceCharge, memberId: loan.borrowerId },
+        ],
+      },
+      tx
+    );
+
+    // 2. Record LoanEvent DISBURSE & SERVICE_CHARGE
     await tx.loanEvent.create({
       data: {
         loanId: loan.id,
@@ -196,7 +222,19 @@ export async function approveAndDisburseLoan(params: {
       },
     });
 
-    // 3. Update loan status to ACTIVE with finalized details
+    await tx.loanEvent.create({
+      data: {
+        loanId: loan.id,
+        type: 'SERVICE_CHARGE',
+        amount: serviceCharge,
+        eventDate: params.disbursementDate,
+        principalAfter: finalAmount,
+        journalId: chargeJournal.id,
+        reason: 'Disbursement service charge (1% or min NPR 500)',
+      },
+    });
+
+    // 3. Update loan status to ACTIVE with finalized details & annual renewal schedule
     return tx.loan.update({
       where: { id: loan.id },
       data: {
@@ -206,6 +244,8 @@ export async function approveAndDisburseLoan(params: {
         purpose: finalPurpose,
         status: LoanStatus.ACTIVE,
         disbursedOn: params.disbursementDate,
+        nextRenewalOn,
+        renewalCount: 0,
         approvedById: params.adminUser.id,
       },
     });
@@ -406,5 +446,83 @@ export async function waiveFine(params: {
         waivedById: params.adminUser.id,
       },
     });
+  });
+}
+
+/**
+ * Renew an active loan annually.
+ * Charges 1% of principalOutstanding or NPR 500 flat, whichever is higher.
+ * Posts Dr 1000 Cash / Cr 4300 Other Income and advances nextRenewalOn by 1 BS year.
+ */
+export async function renewLoan(params: {
+  loanId: string;
+  renewalDate: Date;
+  reason?: string;
+  user: { id: string; role: Role };
+}) {
+  if (params.user.role !== Role.ADMIN && params.user.role !== Role.TREASURER) {
+    throw new Error('Only Admin or Treasurer can renew loans.');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const loan = await tx.loan.findUnique({
+      where: { id: params.loanId },
+      include: { borrower: true },
+    });
+
+    if (!loan) throw new Error('Loan not found');
+    if (loan.status !== LoanStatus.ACTIVE) {
+      throw new Error(`Only ACTIVE loans can be renewed (current status: ${loan.status}).`);
+    }
+
+    const principal = new Decimal(loan.principalOutstanding.toString());
+    if (principal.lte(0)) {
+      throw new Error('Loan has zero principal outstanding and cannot be renewed.');
+    }
+
+    const serviceCharge = calculateLoanServiceCharge(principal);
+    const nextRenewalOn = computeNextRenewalDate(params.renewalDate);
+
+    const journal = await postJournal(
+      {
+        date: params.renewalDate,
+        description: `Annual Loan Renewal Service Charge - Loan ${loan.loanNo} (${loan.borrower.fullName})`,
+        refType: 'LOAN',
+        refId: loan.id,
+        createdById: params.user.id,
+        lines: [
+          { accountCode: '1000', debit: serviceCharge, memberId: loan.borrowerId },
+          { accountCode: '4300', credit: serviceCharge, memberId: loan.borrowerId },
+        ],
+      },
+      tx
+    );
+
+    const reasonText = params.reason?.trim()
+      ? `Annual renewal: ${params.reason.trim()}`
+      : 'Annual loan renewal service charge (1% or min NPR 500)';
+
+    await tx.loanEvent.create({
+      data: {
+        loanId: loan.id,
+        type: 'RENEW',
+        amount: serviceCharge,
+        eventDate: params.renewalDate,
+        principalAfter: principal,
+        journalId: journal.id,
+        reason: reasonText,
+      },
+    });
+
+    const updatedLoan = await tx.loan.update({
+      where: { id: loan.id },
+      data: {
+        lastRenewedOn: params.renewalDate,
+        nextRenewalOn,
+        renewalCount: { increment: 1 },
+      },
+    });
+
+    return { loan: updatedLoan, serviceCharge };
   });
 }

@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Role } from '@prisma/client';
 import { NewLoanModal } from './new-loan-modal';
 import { ApproveLoanButton } from './approve-button';
+import { computeNextRenewalDate } from '@/server/engines/loans';
 
 export const runtime = 'nodejs';
 
@@ -117,6 +118,7 @@ export default async function LoansPage() {
                 <th className="p-3 text-right">Original Principal</th>
                 <th className="p-3 text-right">Principal Outstanding</th>
                 <th className="p-3">Guarantors</th>
+                <th className="p-3">Annual Renewal</th>
                 <th className="p-3 text-center">Status</th>
                 <th className="p-3 text-right">Action</th>
               </tr>
@@ -124,12 +126,23 @@ export default async function LoansPage() {
             <tbody className="divide-y">
               {loans.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                  <td colSpan={8} className="p-6 text-center text-muted-foreground">
                     No loans issued yet.
                   </td>
                 </tr>
               ) : (
-                loans.map((l) => (
+                loans.map((l) => {
+                  const nextRenewal =
+                    l.nextRenewalOn ??
+                    (l.status === 'ACTIVE' && (l.lastRenewedOn || l.disbursedOn)
+                      ? computeNextRenewalDate((l.lastRenewedOn ?? l.disbursedOn)!)
+                      : null);
+                  const nowMs = Date.now();
+                  const daysUntilRenewal = nextRenewal
+                    ? Math.ceil((nextRenewal.getTime() - nowMs) / (1000 * 60 * 60 * 24))
+                    : null;
+
+                  return (
                   <tr key={l.id} className="hover:bg-muted/30">
                     <td className="p-3 font-mono font-semibold text-primary">
                       <Link href={`/loans/${l.id}`}>{l.loanNo}</Link>
@@ -146,6 +159,27 @@ export default async function LoansPage() {
                     </td>
                     <td className="p-3 text-xs text-muted-foreground">
                       {l.guarantors.map((g) => g.member.fullName).join(', ')}
+                    </td>
+                    <td className="p-3 text-xs">
+                      {l.status === 'ACTIVE' && nextRenewal ? (
+                        <div className="space-y-0.5">
+                          <span className="font-mono text-muted-foreground">
+                            {nextRenewal.toISOString().split('T')[0]}
+                          </span>
+                          {daysUntilRenewal !== null && daysUntilRenewal <= 0 && (
+                            <Badge variant="destructive" className="ml-1.5 text-[10px]">
+                              Renewal Overdue
+                            </Badge>
+                          )}
+                          {daysUntilRenewal !== null && daysUntilRenewal > 0 && daysUntilRenewal <= 30 && (
+                            <Badge variant="warning" className="ml-1.5 text-[10px]">
+                              Due in {daysUntilRenewal}d
+                            </Badge>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="p-3 text-center">
                       <Badge
@@ -170,7 +204,8 @@ export default async function LoansPage() {
                       </Link>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

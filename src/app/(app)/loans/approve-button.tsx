@@ -156,6 +156,15 @@ export function ApproveLoanButton({
                     className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm font-mono font-bold"
                   />
                 </div>
+                {Number(amount) > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Disbursement Service Charge (1% or min Rs. 500):{' '}
+                    <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                      Rs. {Math.max(Math.round(Number(amount) * 0.01 * 100) / 100, 500).toLocaleString()}
+                    </span>{' '}
+                    • Annual renewal required after 1 BS year
+                  </p>
+                )}
               </div>
 
               {/* Interest Rate */}
