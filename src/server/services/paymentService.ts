@@ -255,9 +255,21 @@ async function applyPaymentToLedger(
     amount: Decimal;
   }[] = [];
 
-  // 3. Build all DB write promises up-front, then execute in a single parallel batch.
-  //    This avoids sequential awaits that accumulate latency and cause "Transaction not found".
-  const writePromises: Promise<unknown>[] = [];
+  // 3. Collect all DB writes and execute them in batched queries (1 query per table)
+  //    to minimise round-trips on the single transaction connection and avoid timeouts.
+  const dueUpdates: { id: string; paidAmount: Decimal; status: 'PAID' | 'PARTIAL' }[] = [];
+  const fineUpdates: { id: string; paidAmount: Decimal; status: 'PAID' | 'PARTIAL' }[] = [];
+  const periodUpdates: { id: string; paid: Decimal }[] = [];
+  const loanUpdates: Promise<unknown>[] = [];
+  const loanEventsToCreate: {
+    loanId: string;
+    type: string;
+    amount: Decimal;
+    eventDate: Date;
+    principalAfter: Decimal;
+    reason: string;
+  }[] = [];
+  let advanceIncrement = new Decimal(0);
 
   for (const alloc of allocResult.allocations) {
     if (alloc.target === 'CONTRIBUTION_DUE' && alloc.dueId) {
@@ -265,12 +277,7 @@ async function applyPaymentToLedger(
       if (d) {
         const newPaid = new Decimal(d.paidAmount.toString()).plus(alloc.amount);
         const newStatus = newPaid.gte(new Decimal(d.amount.toString())) ? 'PAID' : 'PARTIAL';
-        writePromises.push(
-          tx.contributionDue.update({
-            where: { id: alloc.dueId },
-            data: { paidAmount: newPaid, status: newStatus },
-          })
-        );
+        dueUpdates.push({ id: alloc.dueId, paidAmount: newPaid, status: newStatus });
         allocationsToCreate.push({
           target: AllocTarget.CONTRIBUTION_DUE,
           dueId: alloc.dueId,
@@ -282,12 +289,7 @@ async function applyPaymentToLedger(
       if (f) {
         const newPaid = new Decimal(f.paidAmount.toString()).plus(alloc.amount);
         const newStatus = newPaid.gte(new Decimal(f.amount.toString()).minus(new Decimal(f.waivedAmount.toString()))) ? 'PAID' : 'PARTIAL';
-        writePromises.push(
-          tx.fine.update({
-            where: { id: alloc.fineId },
-            data: { paidAmount: newPaid, status: newStatus },
-          })
-        );
+        fineUpdates.push({ id: alloc.fineId, paidAmount: newPaid, status: newStatus });
         allocationsToCreate.push({
           target: alloc.target === 'CONTRIBUTION_FINE' ? AllocTarget.CONTRIBUTION_FINE : AllocTarget.LOAN_FINE,
           fineId: alloc.fineId,
@@ -305,12 +307,7 @@ async function applyPaymentToLedger(
       }
       if (matchedPeriod) {
         const newPaid = new Decimal(matchedPeriod.paid.toString()).plus(alloc.amount);
-        writePromises.push(
-          tx.loanInterestPeriod.update({
-            where: { id: alloc.interestPeriodId },
-            data: { paid: newPaid },
-          })
-        );
+        periodUpdates.push({ id: alloc.interestPeriodId, paid: newPaid });
         allocationsToCreate.push({
           target: AllocTarget.LOAN_INTEREST,
           interestPeriodId: alloc.interestPeriodId,
@@ -322,7 +319,7 @@ async function applyPaymentToLedger(
       if (loan) {
         const newPrincipal = Decimal.max(0, new Decimal(loan.principalOutstanding.toString()).minus(alloc.amount));
         const isClosed = newPrincipal.isZero();
-        writePromises.push(
+        loanUpdates.push(
           tx.loan.update({
             where: { id: alloc.loanId },
             data: {
@@ -332,18 +329,14 @@ async function applyPaymentToLedger(
             },
           })
         );
-        writePromises.push(
-          tx.loanEvent.create({
-            data: {
-              loanId: alloc.loanId,
-              type: 'PRINCIPAL_REPAY',
-              amount: alloc.amount,
-              eventDate: paymentDate,
-              principalAfter: newPrincipal,
-              reason: `Repayment via receipt ${opts.receiptNo}`,
-            },
-          })
-        );
+        loanEventsToCreate.push({
+          loanId: alloc.loanId,
+          type: 'PRINCIPAL_REPAY',
+          amount: alloc.amount,
+          eventDate: paymentDate,
+          principalAfter: newPrincipal,
+          reason: `Repayment via receipt ${opts.receiptNo}`,
+        });
         allocationsToCreate.push({
           target: AllocTarget.LOAN_PRINCIPAL,
           loanId: alloc.loanId,
@@ -355,18 +348,92 @@ async function applyPaymentToLedger(
         target: AllocTarget.ADVANCE,
         amount: alloc.amount,
       });
-      writePromises.push(
-        tx.member.update({
-          where: { id: memberId },
-          data: {
-            advanceBalance: { increment: alloc.amount },
-          },
-        })
-      );
+      advanceIncrement = advanceIncrement.plus(alloc.amount);
     }
   }
 
-  // Execute all allocation writes in parallel to minimise transaction wall-clock time
+  // Execute batched writes (at most 1 query per table)
+  const writePromises: Promise<unknown>[] = [...loanUpdates];
+
+  if (dueUpdates.length === 1) {
+    const u = dueUpdates[0];
+    writePromises.push(
+      tx.contributionDue.update({
+        where: { id: u.id },
+        data: { paidAmount: u.paidAmount, status: u.status },
+      })
+    );
+  } else if (dueUpdates.length > 1) {
+    const values = Prisma.join(
+      dueUpdates.map((u) => Prisma.sql`(${u.id}, CAST(${u.paidAmount.toFixed(2)} AS DECIMAL(14,2)), ${u.status})`)
+    );
+    writePromises.push(
+      tx.$executeRaw`
+        UPDATE "ContributionDue" AS d
+        SET "paidAmount" = v."paidAmount", "status" = CAST(v."status" AS "DueStatus")
+        FROM (VALUES ${values}) AS v("id", "paidAmount", "status")
+        WHERE d."id" = v."id"
+      `
+    );
+  }
+
+  if (fineUpdates.length === 1) {
+    const u = fineUpdates[0];
+    writePromises.push(
+      tx.fine.update({
+        where: { id: u.id },
+        data: { paidAmount: u.paidAmount, status: u.status },
+      })
+    );
+  } else if (fineUpdates.length > 1) {
+    const values = Prisma.join(
+      fineUpdates.map((u) => Prisma.sql`(${u.id}, CAST(${u.paidAmount.toFixed(2)} AS DECIMAL(14,2)), ${u.status})`)
+    );
+    writePromises.push(
+      tx.$executeRaw`
+        UPDATE "Fine" AS f
+        SET "paidAmount" = v."paidAmount", "status" = CAST(v."status" AS "FineStatus")
+        FROM (VALUES ${values}) AS v("id", "paidAmount", "status")
+        WHERE f."id" = v."id"
+      `
+    );
+  }
+
+  if (periodUpdates.length === 1) {
+    const u = periodUpdates[0];
+    writePromises.push(
+      tx.loanInterestPeriod.update({
+        where: { id: u.id },
+        data: { paid: u.paid },
+      })
+    );
+  } else if (periodUpdates.length > 1) {
+    const values = Prisma.join(
+      periodUpdates.map((u) => Prisma.sql`(${u.id}, CAST(${u.paid.toFixed(2)} AS DECIMAL(14,2)))`)
+    );
+    writePromises.push(
+      tx.$executeRaw`
+        UPDATE "LoanInterestPeriod" AS p
+        SET "paid" = v."paid"
+        FROM (VALUES ${values}) AS v("id", "paid")
+        WHERE p."id" = v."id"
+      `
+    );
+  }
+
+  if (loanEventsToCreate.length > 0) {
+    writePromises.push(tx.loanEvent.createMany({ data: loanEventsToCreate }));
+  }
+
+  if (advanceIncrement.gt(0)) {
+    writePromises.push(
+      tx.member.update({
+        where: { id: memberId },
+        data: { advanceBalance: { increment: advanceIncrement } },
+      })
+    );
+  }
+
   if (writePromises.length > 0) {
     await Promise.all(writePromises);
   }

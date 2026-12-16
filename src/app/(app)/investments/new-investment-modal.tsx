@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Plus, X } from 'lucide-react';
 import { buyInvestmentAction } from './actions';
+import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 
 export function NewInvestmentModal({
   categories,
@@ -125,16 +126,13 @@ export function NewInvestmentModal({
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">Purchase Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={buyDate}
-                    onChange={(e) => setBuyDate(e.target.value)}
-                    className="h-9 w-full rounded border bg-background px-3 text-sm"
-                  />
-                </div>
+                <NepaliDatePicker
+                  name="buyDate"
+                  label="Purchase Date (BS)"
+                  value={buyDate}
+                  onChange={(ad) => setBuyDate(ad)}
+                  required
+                />
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold">Notes / Location / Broker</label>

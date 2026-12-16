@@ -100,8 +100,8 @@ export async function determineMemberClass(joinDate: Date, notes?: string | null
 }
 
 /**
- * Generate next member number based on member class (e.g., A-0000, B-0000, C-0000, D-0000).
- * 4 digits zero-padded starting from 0000 (A-0000, A-0001, etc.).
+ * Generate next member number based on member class (e.g., A-0001, B-0001, C-0001, D-0001).
+ * 4 digits zero-padded starting from 0001 (A-0001, A-0002, etc.).
  */
 export async function generateNextMemberNo(memberClassInput?: string | null): Promise<string> {
   let prefix = 'D';
@@ -120,7 +120,7 @@ export async function generateNextMemberNo(memberClassInput?: string | null): Pr
     select: { memberNo: true },
   });
 
-  let maxNum = -1;
+  let maxNum = 0;
   for (const m of members) {
     const numPart = parseInt(m.memberNo.replace(`${prefix}-`, ''), 10);
     if (!isNaN(numPart) && numPart > maxNum) {

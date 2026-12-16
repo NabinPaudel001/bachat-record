@@ -62,6 +62,7 @@ export async function updateMemberAction(data: {
   nomineeRelation?: string;
   nomineePhone?: string;
   monthlyAmount: string;
+  joinDate?: string;
   dob?: string;
   idNumber?: string;
 }) {
@@ -74,6 +75,8 @@ export async function updateMemberAction(data: {
   try {
     const idNumberEnc = data.idNumber ? encrypt(data.idNumber) : undefined;
     const dob = data.dob ? new Date(data.dob) : null;
+    const joinDate = data.joinDate ? new Date(data.joinDate) : undefined;
+    const joinBs = joinDate ? bsFromAd(joinDate) : undefined;
 
     const updated = await prisma.member.update({
       where: { id: data.memberId },
@@ -91,6 +94,13 @@ export async function updateMemberAction(data: {
         nomineePhone: data.nomineePhone || null,
         monthlyAmount: new Decimal(data.monthlyAmount),
         dob,
+        ...(joinDate && joinBs
+          ? {
+              joinDate,
+              joinBsYear: joinBs.year,
+              joinBsMonth: joinBs.month,
+            }
+          : {}),
         ...(idNumberEnc !== undefined ? { idNumberEnc } : {}),
       },
     });
@@ -104,6 +114,7 @@ export async function updateMemberAction(data: {
         fullName: updated.fullName,
         phone: updated.phone,
         permanentAddress: updated.permanentAddress,
+        joinDate: updated.joinDate,
       },
     });
 

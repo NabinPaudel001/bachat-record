@@ -22,6 +22,7 @@ interface EditMemberModalProps {
     nomineeRelation?: string | null;
     nomineePhone?: string | null;
     monthlyAmount: string;
+    joinDate: string; // ISO date string
     dob?: string | null; // ISO date string
     idNumber?: string | null; // already decrypted
   };
@@ -49,11 +50,12 @@ export function EditMemberModal({ member }: EditMemberModalProps) {
   const [nomineeRelation, setNomineeRelation] = useState(member.nomineeRelation ?? '');
   const [nomineePhone, setNomineePhone] = useState(member.nomineePhone ?? '');
   const [monthlyAmount, setMonthlyAmount] = useState(member.monthlyAmount);
+  const [joinDateAd, setJoinDateAd] = useState(member.joinDate);
   const [dobAd, setDobAd] = useState(member.dob ?? '');
   const [idNumber, setIdNumber] = useState(member.idNumber ?? '');
 
   async function handleSubmit() {
-    if (!fullName || !phone || !permanentAddress || !monthlyAmount) {
+    if (!fullName || !phone || !permanentAddress || !monthlyAmount || !joinDateAd) {
       setError('Please fill in all required fields.');
       return;
     }
@@ -74,6 +76,7 @@ export function EditMemberModal({ member }: EditMemberModalProps) {
         nomineeRelation: nomineeRelation || undefined,
         nomineePhone: nomineePhone || undefined,
         monthlyAmount,
+        joinDate: joinDateAd,
         dob: dobAd || undefined,
         idNumber: idNumber || undefined,
       });
@@ -159,12 +162,22 @@ export function EditMemberModal({ member }: EditMemberModalProps) {
                 </div>
               </div>
 
-              <NepaliDatePicker
-                name="dob"
-                label="Date of Birth (BS)"
-                value={dobAd}
-                onChange={(ad) => setDobAd(ad)}
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <NepaliDatePicker
+                  name="joinDate"
+                  label="Join Date (BS)"
+                  value={joinDateAd}
+                  onChange={(ad) => setJoinDateAd(ad)}
+                  required
+                />
+                <NepaliDatePicker
+                  name="dob"
+                  label="Date of Birth (BS)"
+                  value={dobAd}
+                  onChange={(ad) => setDobAd(ad)}
+                  allowEmpty
+                />
+              </div>
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold">Citizenship / ID No</label>

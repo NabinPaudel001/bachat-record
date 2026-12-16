@@ -167,43 +167,50 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
       nomineeId: data.nomineeId || null,
     });
 
-    // Create historical records in a transaction
-    await prisma.$transaction(async (tx) => {
-      // 1. Create ContributionDue records
-      if (data.contributions && data.contributions.length > 0) {
-        for (const c of data.contributions) {
-          const monthStart = adFromBs(c.bsYear, c.bsMonth, 1);
-          const graceEnd = graceEndOf(c.bsYear, c.bsMonth, 15);
-          await tx.contributionDue.create({
-            data: {
+    // Create historical records in a batched transaction with 30s timeout
+    await prisma.$transaction(
+      async (tx) => {
+        // 1. Batch ContributionDue records
+        const duesToCreate: {
+          memberId: string;
+          bsYear: number;
+          bsMonth: number;
+          amount: Decimal;
+          paidAmount: Decimal;
+          status: DueStatus;
+          monthStart: Date;
+          graceEnd: Date;
+        }[] = [];
+
+        if (data.contributions && data.contributions.length > 0) {
+          for (const c of data.contributions) {
+            duesToCreate.push({
               memberId: member.id,
               bsYear: c.bsYear,
               bsMonth: c.bsMonth,
               amount: new Decimal(c.amount),
               paidAmount: new Decimal(c.paidAmount),
               status: c.status as DueStatus,
-              monthStart,
-              graceEnd,
-            },
-          });
-        }
-      } else {
-        // Generate dues from Monthly Levy Accumulated and Monthly Levy Due amounts
-        const monthlyAmt = Math.max(1, Number(data.monthlyAmount) || 1000);
-        let dueRemaining = Math.max(0, Number(data.monthlyLevyDue) || 0);
-        let accRemaining = Math.max(0, Number(data.monthlyLevyAccumulated) || 0);
+              monthStart: adFromBs(c.bsYear, c.bsMonth, 1),
+              graceEnd: graceEndOf(c.bsYear, c.bsMonth, 15),
+            });
+          }
+        } else {
+          // Generate dues from Monthly Levy Accumulated and Monthly Levy Due amounts
+          const monthlyAmt = Math.max(1, Number(data.monthlyAmount) || 1000);
+          let dueRemaining = Math.max(0, Number(data.monthlyLevyDue) || 0);
+          let accRemaining = Math.max(0, Number(data.monthlyLevyAccumulated) || 0);
 
-        const curBs = bsFromAd(new Date());
-        let curYear = curBs.year;
-        let curMonth = curBs.month;
+          const curBs = bsFromAd(new Date());
+          let curYear = curBs.year;
+          let curMonth = curBs.month;
 
-        // Create unpaid due months working backwards from current month
-        while (dueRemaining > 0) {
-          const mDue = Math.min(dueRemaining, monthlyAmt);
-          dueRemaining -= mDue;
-          const isPartial = mDue < monthlyAmt;
-          await tx.contributionDue.create({
-            data: {
+          // Create unpaid due months working backwards from current month
+          while (dueRemaining > 0) {
+            const mDue = Math.min(dueRemaining, monthlyAmt);
+            dueRemaining -= mDue;
+            const isPartial = mDue < monthlyAmt;
+            duesToCreate.push({
               memberId: member.id,
               bsYear: curYear,
               bsMonth: curMonth,
@@ -212,22 +219,20 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
               status: isPartial ? DueStatus.PARTIAL : DueStatus.PENDING,
               monthStart: adFromBs(curYear, curMonth, 1),
               graceEnd: graceEndOf(curYear, curMonth, 15),
-            },
-          });
-          curMonth--;
-          if (curMonth < 1) {
-            curMonth = 12;
-            curYear--;
+            });
+            curMonth--;
+            if (curMonth < 1) {
+              curMonth = 12;
+              curYear--;
+            }
           }
-        }
 
-        // Create accumulated (paid) months continuing backwards
-        while (accRemaining > 0) {
-          const mAcc = Math.min(accRemaining, monthlyAmt);
-          accRemaining -= mAcc;
-          const isPartial = mAcc < monthlyAmt;
-          await tx.contributionDue.create({
-            data: {
+          // Create accumulated (paid) months continuing backwards
+          while (accRemaining > 0) {
+            const mAcc = Math.min(accRemaining, monthlyAmt);
+            accRemaining -= mAcc;
+            const isPartial = mAcc < monthlyAmt;
+            duesToCreate.push({
               memberId: member.id,
               bsYear: curYear,
               bsMonth: curMonth,
@@ -236,100 +241,127 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
               status: isPartial ? DueStatus.PARTIAL : DueStatus.PAID,
               monthStart: adFromBs(curYear, curMonth, 1),
               graceEnd: graceEndOf(curYear, curMonth, 15),
-            },
-          });
-          curMonth--;
-          if (curMonth < 1) {
-            curMonth = 12;
-            curYear--;
-          }
-        }
-      }
-
-      // 2. Create Loan records
-      let createdLoanId: string | null = null;
-      if (data.loans && data.loans.length > 0) {
-        let loanCounter = 1;
-        for (const l of data.loans) {
-          const loanNo = l.loanNo || `HIST-${String(loanCounter++).padStart(3, '0')}`;
-          const loan = await tx.loan.create({
-            data: {
-              borrowerId: member.id,
-              loanNo,
-              amount: new Decimal(l.amount),
-              principalOutstanding: new Decimal(l.principalOutstanding ?? (l.status === 'CLOSED' ? 0 : l.amount)),
-              status: l.status as LoanStatus,
-              disbursedOn: l.disbursedOn ? new Date(l.disbursedOn) : joinDate,
-              purpose: l.purpose || 'Historical import',
-              rateAtStart: new Decimal(12),
-            },
-          });
-          createdLoanId = loan.id;
-
-          if (l.status === 'ACTIVE' && l.guarantorCodes && l.guarantorCodes.length > 0) {
-            for (const code of l.guarantorCodes) {
-              const guarantor = await tx.member.findFirst({
-                where: { memberNo: code.trim() },
-                select: { id: true },
-              });
-              if (guarantor) {
-                await tx.loanGuarantor.create({
-                  data: {
-                    loanId: loan.id,
-                    memberId: guarantor.id,
-                  },
-                });
-              }
+            });
+            curMonth--;
+            if (curMonth < 1) {
+              curMonth = 12;
+              curYear--;
             }
           }
         }
-      } else {
-        const principal = Math.max(0, Number(data.loanAmountRemaining) || 0);
-        const interest = Math.max(0, Number(data.loanInterestRemaining) || 0);
 
-        if (principal > 0 || interest > 0) {
-          const loanNo = await generateNextLoanNo();
-          const loan = await tx.loan.create({
-            data: {
-              borrowerId: member.id,
-              loanNo,
-              amount: new Decimal(principal > 0 ? principal : 0),
-              principalOutstanding: new Decimal(principal > 0 ? principal : 0),
-              status: LoanStatus.ACTIVE,
-              disbursedOn: joinDate,
-              purpose: 'Existing Member Loan',
-              rateAtStart: new Decimal(12),
-            },
+        if (duesToCreate.length > 0) {
+          await tx.contributionDue.createMany({
+            data: duesToCreate,
+            skipDuplicates: true,
           });
-          createdLoanId = loan.id;
+        }
 
-          if (interest > 0) {
+        // 2. Create Loan records
+        if (data.loans && data.loans.length > 0) {
+          // Pre-fetch all guarantor member IDs in a single query
+          const allCodes = Array.from(
+            new Set(
+              data.loans
+                .filter((l) => l.status === 'ACTIVE' && l.guarantorCodes?.length)
+                .flatMap((l) => l.guarantorCodes!.map((c) => c.trim()))
+                .filter(Boolean)
+            )
+          );
+          const guarantors = allCodes.length > 0
+            ? await tx.member.findMany({
+                where: { memberNo: { in: allCodes } },
+                select: { id: true, memberNo: true },
+              })
+            : [];
+          const guarantorByCode = new Map(guarantors.map((g) => [g.memberNo, g.id]));
+
+          let loanCounter = 1;
+          for (const l of data.loans) {
+            const loanNo = l.loanNo || `HIST-${String(loanCounter++).padStart(3, '0')}`;
+            const guarantorIds =
+              l.status === 'ACTIVE' && l.guarantorCodes
+                ? l.guarantorCodes
+                    .map((c) => guarantorByCode.get(c.trim()))
+                    .filter((id): id is string => Boolean(id))
+                : [];
+
+            await tx.loan.create({
+              data: {
+                borrowerId: member.id,
+                loanNo,
+                amount: new Decimal(l.amount),
+                principalOutstanding: new Decimal(l.principalOutstanding ?? (l.status === 'CLOSED' ? 0 : l.amount)),
+                status: l.status as LoanStatus,
+                disbursedOn: l.disbursedOn ? new Date(l.disbursedOn) : joinDate,
+                purpose: l.purpose || 'Historical import',
+                rateAtStart: new Decimal(12),
+                ...(guarantorIds.length > 0
+                  ? {
+                      guarantors: {
+                        create: guarantorIds.map((gId) => ({ memberId: gId })),
+                      },
+                    }
+                  : {}),
+              },
+            });
+          }
+        } else {
+          const principal = Math.max(0, Number(data.loanAmountRemaining) || 0);
+          const interest = Math.max(0, Number(data.loanInterestRemaining) || 0);
+
+          if (principal > 0 || interest > 0) {
+            const loanNo = await generateNextLoanNo(tx);
             const curBs = bsFromAd(new Date());
             const periodRange = bsMonthRange(curBs.year, curBs.month);
             const graceEnd = graceEndOf(curBs.year, curBs.month, 10);
-            await tx.loanInterestPeriod.create({
+
+            await tx.loan.create({
               data: {
-                loanId: loan.id,
-                bsYear: curBs.year,
-                bsMonth: curBs.month,
-                periodStart: periodRange.start,
-                periodEnd: periodRange.end,
-                graceEnd,
-                accrued: new Decimal(interest),
-                paid: new Decimal(0),
-                capitalised: new Decimal(0),
-                finalised: false,
+                borrowerId: member.id,
+                loanNo,
+                amount: new Decimal(principal > 0 ? principal : 0),
+                principalOutstanding: new Decimal(principal > 0 ? principal : 0),
+                status: LoanStatus.ACTIVE,
+                disbursedOn: joinDate,
+                purpose: 'Existing Member Loan',
+                rateAtStart: new Decimal(12),
+                ...(interest > 0
+                  ? {
+                      periods: {
+                        create: {
+                          bsYear: curBs.year,
+                          bsMonth: curBs.month,
+                          periodStart: periodRange.start,
+                          periodEnd: periodRange.end,
+                          graceEnd,
+                          accrued: new Decimal(interest),
+                          paid: new Decimal(0),
+                          capitalised: new Decimal(0),
+                          finalised: false,
+                        },
+                      },
+                    }
+                  : {}),
               },
             });
           }
         }
-      }
 
-      // 3. Create Fine records
-      if (data.fines && data.fines.length > 0) {
-        for (const f of data.fines) {
-          await tx.fine.create({
-            data: {
+        // 3. Batch Fine records
+        const finesToCreate: {
+          memberId: string;
+          type: FineType;
+          amount: Decimal;
+          paidAmount: Decimal;
+          waivedAmount: Decimal;
+          status: FineStatus;
+          postedOn: Date;
+        }[] = [];
+
+        if (data.fines && data.fines.length > 0) {
+          for (const f of data.fines) {
+            finesToCreate.push({
               memberId: member.id,
               type: f.type as FineType,
               amount: new Decimal(f.amount),
@@ -337,14 +369,12 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
               waivedAmount: new Decimal(0),
               status: f.status as FineStatus,
               postedOn: new Date(f.postedOn),
-            },
-          });
-        }
-      } else {
-        const levyFine = Math.max(0, Number(data.monthlyLevyFine) || 0);
-        if (levyFine > 0) {
-          await tx.fine.create({
-            data: {
+            });
+          }
+        } else {
+          const levyFine = Math.max(0, Number(data.monthlyLevyFine) || 0);
+          if (levyFine > 0) {
+            finesToCreate.push({
               memberId: member.id,
               type: FineType.CONTRIBUTION,
               amount: new Decimal(levyFine),
@@ -352,14 +382,12 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
               waivedAmount: new Decimal(0),
               status: FineStatus.PENDING,
               postedOn: new Date(),
-            },
-          });
-        }
+            });
+          }
 
-        const loanFine = Math.max(0, Number(data.loanInterestFine) || 0);
-        if (loanFine > 0) {
-          await tx.fine.create({
-            data: {
+          const loanFine = Math.max(0, Number(data.loanInterestFine) || 0);
+          if (loanFine > 0) {
+            finesToCreate.push({
               memberId: member.id,
               type: FineType.LOAN_INTEREST,
               amount: new Decimal(loanFine),
@@ -367,11 +395,19 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
               waivedAmount: new Decimal(0),
               status: FineStatus.PENDING,
               postedOn: new Date(),
-            },
-          });
+            });
+          }
         }
+
+        if (finesToCreate.length > 0) {
+          await tx.fine.createMany({ data: finesToCreate });
+        }
+      },
+      {
+        maxWait: 10000,
+        timeout: 30000,
       }
-    });
+    );
 
     await auditLog({
       userId: user.id,

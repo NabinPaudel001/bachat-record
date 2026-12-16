@@ -5,6 +5,7 @@ import { auditLog } from '@/server/audit';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 import { Role } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import Decimal from 'decimal.js';
@@ -228,16 +229,11 @@ export default async function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">Effective From Date *</label>
-                  <input
-                    type="date"
-                    name="effectiveFrom"
-                    required
-                    defaultValue={new Date().toISOString().split('T')[0]}
-                    className="h-9 w-full rounded border bg-background px-3 text-sm"
-                  />
-                </div>
+                <NepaliDatePicker
+                  name="effectiveFrom"
+                  label="Effective From Date (BS)"
+                  required
+                />
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold">Meeting Resolution / Reason</label>

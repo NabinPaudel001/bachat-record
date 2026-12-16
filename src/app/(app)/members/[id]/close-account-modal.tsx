@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { closeMemberAccountAction } from './actions';
+import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 import { AlertCircle, X } from 'lucide-react';
 
 export function CloseAccountModal({
@@ -97,16 +98,7 @@ export function CloseAccountModal({
 
                 <input type="hidden" name="memberId" value={member.id} />
 
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold">Exit Date *</label>
-                  <input
-                    type="date"
-                    name="exitDate"
-                    required
-                    defaultValue={new Date().toISOString().split('T')[0]}
-                    className="h-9 w-full rounded border px-3 text-sm"
-                  />
-                </div>
+                <NepaliDatePicker name="exitDate" label="Exit Date (BS)" required />
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold">Reason for Closure *</label>

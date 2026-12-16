@@ -83,6 +83,7 @@ export default async function MemberDetailPage({
                       nomineeRelation: member.nomineeRelation,
                       nomineePhone: member.nomineePhone,
                       monthlyAmount: member.monthlyAmount.toString(),
+                      joinDate: member.joinDate.toISOString().split('T')[0],
                       dob: member.dob ? member.dob.toISOString().split('T')[0] : null,
                       idNumber: member.idNumber,
                     }}

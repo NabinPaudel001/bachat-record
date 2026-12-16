@@ -7,7 +7,7 @@ import {
 } from '@/server/engines/loans';
 import { postJournal } from './ledgerService';
 import Decimal from 'decimal.js';
-import { LoanStatus, Role } from '@prisma/client';
+import { LoanStatus, Prisma, Role } from '@prisma/client';
 
 export interface ProposeLoanInput {
   borrowerId: string;
@@ -20,8 +20,10 @@ export interface ProposeLoanInput {
 /**
  * Generate next loan number (LN-0001, LN-0002...).
  */
-export async function generateNextLoanNo(): Promise<string> {
-  const last = await prisma.loan.findFirst({
+export async function generateNextLoanNo(
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<string> {
+  const last = await db.loan.findFirst({
     orderBy: { loanNo: 'desc' },
     select: { loanNo: true },
   });
