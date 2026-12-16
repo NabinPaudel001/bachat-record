@@ -10,10 +10,12 @@ import { X, ShieldAlert } from 'lucide-react';
 export function WaiveFineModal({
   fineId,
   memberInfo,
+  levySummary,
   remainingAmount,
 }: {
   fineId: string;
   memberInfo: string;
+  levySummary?: string;
   remainingAmount: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -77,8 +79,15 @@ export function WaiveFineModal({
                   </div>
                 )}
 
-                <div className="text-xs text-muted-foreground">
-                  Member: <strong className="text-foreground">{memberInfo}</strong>
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  <div>
+                    Member: <strong className="text-foreground">{memberInfo}</strong>
+                  </div>
+                  {levySummary && (
+                    <div className="rounded bg-muted/50 p-2 text-[11px] text-foreground border">
+                      <span className="font-semibold">Levy / Month:</span> {levySummary}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1">
@@ -86,8 +95,8 @@ export function WaiveFineModal({
                   <input
                     type="number"
                     max={remainingAmount}
-                    min="1"
-                    step="10"
+                    min="0.01"
+                    step="any"
                     required
                     value={waiveAmount}
                     onChange={(e) => setWaiveAmount(e.target.value)}

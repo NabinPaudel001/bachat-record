@@ -318,4 +318,99 @@ describe('Payment Allocation & Member Records Calculation Engine', () => {
       expect(res.totalAdvance.toNumber()).toBe(1000);
     });
   });
+
+  describe('allocateMemberPayment - Fine Month Descriptions', () => {
+    it('shows the target month for both loan interest fines and monthly levy fines without Fine ID', () => {
+      const dues: PaymentDueItem[] = [
+        { id: 'd1', bsYear: 2083, bsMonth: 5, amount: 1000, paidAmount: 0 },
+      ];
+      const fines: PaymentFineItem[] = [
+        {
+          id: 'fine-levy-x9f10e',
+          type: 'CONTRIBUTION',
+          amount: 200,
+          paidAmount: 0,
+          postedOn: '2026-09-01',
+          contributionDueId: 'd1',
+        },
+        {
+          id: 'fine-loan-1p5fxe',
+          type: 'LOAN_INTEREST',
+          amount: 100,
+          paidAmount: 0,
+          postedOn: '2026-12-16',
+          loanInterestPeriodId: 'p1',
+        },
+      ];
+      const loans: PaymentLoanItem[] = [
+        {
+          id: 'l1',
+          loanNo: 'LN-001',
+          principalOutstanding: 3000,
+          periods: [
+            { id: 'p1', bsYear: 2083, bsMonth: 7, accrued: 500, paid: 0, capitalised: 0 },
+          ],
+        },
+      ];
+
+      const res = allocateMemberPayment({
+        amount: 300,
+        paymentType: 'AUTOMATIC',
+        dues,
+        fines,
+        loans,
+      });
+
+      const loanFineAlloc = res.allocations.find((a) => a.target === 'LOAN_FINE');
+      const levyFineAlloc = res.allocations.find((a) => a.target === 'CONTRIBUTION_FINE');
+
+      expect(loanFineAlloc?.bsYear).toBe(2083);
+      expect(loanFineAlloc?.bsMonth).toBe(7);
+      expect(loanFineAlloc?.description).toBe('Loan LN-001 - Year 2083 Month 7 (Kartik)');
+      expect(loanFineAlloc?.description).not.toContain('Fine ID');
+
+      expect(levyFineAlloc?.bsYear).toBe(2083);
+      expect(levyFineAlloc?.bsMonth).toBe(5);
+      expect(levyFineAlloc?.description).toBe('Year 2083 Month 5 (Bhadra) Late Levy Penalty');
+      expect(levyFineAlloc?.description).not.toContain('Fine ID');
+    });
+
+    it('uses explicit bsYear/bsMonth when provided and falls back cleanly for unlinked opening fines', () => {
+      const fines: PaymentFineItem[] = [
+        {
+          id: 'fine-explicit',
+          type: 'CONTRIBUTION',
+          amount: 100,
+          paidAmount: 0,
+          postedOn: '2026-09-01',
+          bsYear: 2083,
+          bsMonth: 2,
+        },
+        {
+          id: 'fine-unlinked',
+          type: 'LOAN_INTEREST',
+          amount: 100,
+          paidAmount: 0,
+          postedOn: '2026-12-16',
+        },
+      ];
+
+      const res = allocateMemberPayment({
+        amount: 200,
+        paymentType: 'AUTOMATIC',
+        dues: [],
+        fines,
+        loans: [],
+      });
+
+      const loanFineAlloc = res.allocations.find((a) => a.target === 'LOAN_FINE');
+      const levyFineAlloc = res.allocations.find((a) => a.target === 'CONTRIBUTION_FINE');
+
+      expect(loanFineAlloc?.description).toContain('Opening Balance / Unlinked');
+      expect(loanFineAlloc?.description).not.toContain('Fine ID');
+
+      expect(levyFineAlloc?.description).toBe('Year 2083 Month 2 (Jestha) Late Levy Penalty');
+      expect(levyFineAlloc?.description).not.toContain('Fine ID');
+    });
+  });
 });

@@ -356,6 +356,7 @@ export default async function MemberDetailPage({
               <thead className="border-b text-xs text-muted-foreground uppercase bg-muted/40">
                 <tr>
                   <th className="p-3">Type</th>
+                  <th className="p-3">For Month / Levy Detail</th>
                   <th className="p-3">Posted Date</th>
                   <th className="p-3 text-right">Fine Amount</th>
                   <th className="p-3 text-right">Paid</th>
@@ -366,31 +367,57 @@ export default async function MemberDetailPage({
               <tbody className="divide-y">
                 {member.fines.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-4 text-center text-muted-foreground">
+                    <td colSpan={7} className="p-4 text-center text-muted-foreground">
                       No fines recorded.
                     </td>
                   </tr>
                 ) : (
-                  member.fines.map((f) => (
-                    <tr key={f.id} className="hover:bg-muted/30">
-                      <td className="p-3 font-medium">{f.type}</td>
-                      <td className="p-3 text-muted-foreground">
-                        {f.postedOn.toISOString().split('T')[0]}
-                      </td>
-                      <td className="p-3 text-right font-mono">{formatNPR(f.amount.toString())}</td>
-                      <td className="p-3 text-right font-mono text-emerald-600">
-                        {formatNPR(f.paidAmount.toString())}
-                      </td>
-                      <td className="p-3 text-right font-mono text-muted-foreground">
-                        {formatNPR(f.waivedAmount.toString())}
-                      </td>
-                      <td className="p-3 text-center">
-                        <Badge variant="outline" className="text-[10px]">
-                          {f.status}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))
+                  member.fines.map((f) => {
+                    const due = f.contributionDue;
+                    const monthLabel = due
+                      ? `${bsMonthName(due.bsMonth)} ${due.bsYear} BS`
+                      : 'Opening / Unlinked';
+                    const levyInfo = due
+                      ? `Levy: ${formatNPR(due.amount.toString())} (Paid: ${formatNPR(due.paidAmount.toString())})`
+                      : f.type === 'LOAN_INTEREST'
+                      ? 'Loan interest period'
+                      : 'Historical fine';
+                    const fineHref = due
+                      ? `/fines?memberId=${member.id}&bsYear=${due.bsYear}&bsMonth=${due.bsMonth}&fineId=${f.id}`
+                      : `/fines?memberId=${member.id}&fineId=${f.id}`;
+
+                    return (
+                      <tr key={f.id} className="hover:bg-muted/30">
+                        <td className="p-3 font-medium">
+                          <Link href={fineHref} className="hover:underline text-primary">
+                            {f.type}
+                          </Link>
+                        </td>
+                        <td className="p-3 text-xs">
+                          <div className="font-semibold">{monthLabel}</div>
+                          <div className="text-[11px] text-muted-foreground">{levyInfo}</div>
+                        </td>
+                        <td className="p-3 text-muted-foreground">
+                          {f.postedOn.toISOString().split('T')[0]}
+                        </td>
+                        <td className="p-3 text-right font-mono">{formatNPR(f.amount.toString())}</td>
+                        <td className="p-3 text-right font-mono text-emerald-600">
+                          {formatNPR(f.paidAmount.toString())}
+                        </td>
+                        <td className="p-3 text-right font-mono text-muted-foreground">
+                          <div>{formatNPR(f.waivedAmount.toString())}</div>
+                          {f.waiveReason && (
+                            <div className="text-[10px] text-muted-foreground">{f.waiveReason}</div>
+                          )}
+                        </td>
+                        <td className="p-3 text-center">
+                          <Badge variant="outline" className="text-[10px]">
+                            {f.status}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

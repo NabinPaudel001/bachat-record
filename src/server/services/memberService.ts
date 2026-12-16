@@ -191,7 +191,14 @@ export async function getMemberProfile(memberId: string, userRole: Role) {
     where: { id: memberId },
     include: {
       dues: { orderBy: [{ bsYear: 'desc' }, { bsMonth: 'desc' }] },
-      fines: { orderBy: { postedOn: 'desc' } },
+      fines: {
+        orderBy: { postedOn: 'desc' },
+        include: {
+          contributionDue: {
+            select: { bsYear: true, bsMonth: true, amount: true, paidAmount: true, status: true },
+          },
+        },
+      },
       loans: {
         include: {
           guarantors: { include: { member: { select: { id: true, memberNo: true, fullName: true } } } },

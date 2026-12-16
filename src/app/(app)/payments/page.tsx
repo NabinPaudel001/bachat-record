@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Role } from '@prisma/client';
 import { PaymentForm } from './payment-form';
+import { VoidPaymentModal } from './void-payment-modal';
 
 export const runtime = 'nodejs';
 
@@ -70,6 +71,14 @@ export default async function RecordPaymentPage({
           waivedAmount: true,
           postedOn: true,
           status: true,
+          contributionDueId: true,
+          loanInterestPeriodId: true,
+          contributionDue: {
+            select: {
+              bsYear: true,
+              bsMonth: true,
+            },
+          },
         },
         orderBy: { postedOn: 'asc' },
       },
@@ -88,7 +97,30 @@ export default async function RecordPaymentPage({
     }),
   ]);
 
+  const loanPeriodIds = Array.from(
+    new Set(
+      members
+        .flatMap((m) => m.fines)
+        .map((f) => f.loanInterestPeriodId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const loanPeriods =
+    loanPeriodIds.length > 0
+      ? await prisma.loanInterestPeriod.findMany({
+          where: { id: { in: loanPeriodIds } },
+          select: {
+            id: true,
+            bsYear: true,
+            bsMonth: true,
+            loan: { select: { loanNo: true } },
+          },
+        })
+      : [];
+  const loanPeriodMap = new Map(loanPeriods.map((p) => [p.id, p]));
+
   const userMap = new Map(staffUsers.map((u) => [u.id, u]));
+  const canRevert = currentUser.role === Role.ADMIN || currentUser.role === Role.TREASURER;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -133,15 +165,25 @@ export default async function RecordPaymentPage({
             paidAmount: d.paidAmount.toString(),
             status: d.status,
           })),
-          fines: m.fines.map((f) => ({
-            id: f.id,
-            type: f.type,
-            amount: f.amount.toString(),
-            paidAmount: f.paidAmount.toString(),
-            waivedAmount: f.waivedAmount.toString(),
-            postedOn: f.postedOn.toISOString(),
-            status: f.status,
-          })),
+          fines: m.fines.map((f) => {
+            const linkedPeriod = f.loanInterestPeriodId
+              ? loanPeriodMap.get(f.loanInterestPeriodId)
+              : undefined;
+            return {
+              id: f.id,
+              type: f.type,
+              amount: f.amount.toString(),
+              paidAmount: f.paidAmount.toString(),
+              waivedAmount: f.waivedAmount.toString(),
+              postedOn: f.postedOn.toISOString(),
+              status: f.status,
+              contributionDueId: f.contributionDueId,
+              loanInterestPeriodId: f.loanInterestPeriodId,
+              bsYear: f.contributionDue?.bsYear ?? linkedPeriod?.bsYear ?? null,
+              bsMonth: f.contributionDue?.bsMonth ?? linkedPeriod?.bsMonth ?? null,
+              loanNo: linkedPeriod?.loan.loanNo ?? null,
+            };
+          }),
         }))}
         defaultMemberId={memberId}
       />
@@ -161,12 +203,13 @@ export default async function RecordPaymentPage({
                 <th className="p-3">Date</th>
                 <th className="p-3">Recorded By</th>
                 <th className="p-3">Status</th>
+                {canRevert && <th className="p-3 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y">
               {recentPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-4 text-center text-muted-foreground">
+                  <td colSpan={canRevert ? 8 : 7} className="p-4 text-center text-muted-foreground">
                     No payments recorded yet.
                   </td>
                 </tr>
@@ -218,7 +261,25 @@ export default async function RecordPaymentPage({
                         >
                           {p.status}
                         </Badge>
+                        {p.status === 'VOIDED' && p.voidReason && (
+                          <div className="text-[10px] text-muted-foreground mt-0.5 max-w-[160px] truncate" title={p.voidReason}>
+                            {p.voidReason}
+                          </div>
+                        )}
                       </td>
+                      {canRevert && (
+                        <td className="p-3 text-right">
+                          {p.status !== 'VOIDED' && (
+                            <VoidPaymentModal
+                              paymentId={p.id}
+                              receiptNo={p.receiptNo}
+                              memberName={`${p.member.fullName} (${p.member.memberNo})`}
+                              amount={p.amount.toString()}
+                              status={p.status}
+                            />
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })

@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { bsMonthRange, graceEndOf } from './bs';
+import { bsMonthName } from '@/lib/format';
 
 export interface MemberDueSeed {
   id: string;
@@ -216,4 +217,235 @@ export function allocateContribution(
     totalAllocatedToDues: totalDues,
     totalAllocatedToFines: totalFines,
   };
+}
+
+export interface EligibleContributionMonth {
+  bsYear: number;
+  bsMonth: number;
+  monthStart: Date;
+  graceEnd: Date;
+}
+
+export interface MemberContributionCapacity {
+  eligibleMonths: EligibleContributionMonth[];
+  eligibleMonthsCount: number;
+  maxContributionAmount: Decimal;
+  finableMonths: EligibleContributionMonth[];
+  maxFineCount: number;
+  maxFineAmount: Decimal;
+}
+
+/**
+ * List all BS months from a member's join BS year/month up to target BS year/month (inclusive).
+ * Returns empty if join month is after target month.
+ */
+export function getEligibleContributionMonths(
+  joinBsYear: number,
+  joinBsMonth: number,
+  upToYear: number,
+  upToMonth: number,
+  graceDay: number = 10
+): EligibleContributionMonth[] {
+  const months: EligibleContributionMonth[] = [];
+  let y = joinBsYear;
+  let m = joinBsMonth;
+
+  while (y < upToYear || (y === upToYear && m <= upToMonth)) {
+    const { start } = bsMonthRange(y, m);
+    const graceEnd = graceEndOf(y, m, graceDay);
+    months.push({ bsYear: y, bsMonth: m, monthStart: start, graceEnd });
+    m++;
+    if (m > 12) {
+      y++;
+      m = 1;
+    }
+  }
+
+  return months;
+}
+
+/**
+ * Intelligently calculate a member's maximum eligible contribution months,
+ * maximum contribution amount, and maximum finable months based on their join date.
+ */
+export function calculateMemberContributionCapacity(params: {
+  joinBsYear: number;
+  joinBsMonth: number;
+  upToYear: number;
+  upToMonth: number;
+  monthlyAmount: Decimal | string | number;
+  graceDay?: number;
+  today: Date;
+  unitFineAmount?: Decimal | string | number;
+}): MemberContributionCapacity {
+  const graceDay = params.graceDay ?? 10;
+  const monthly = new Decimal(params.monthlyAmount.toString());
+  const unitFine = new Decimal((params.unitFineAmount ?? 200).toString());
+
+  const eligibleMonths = getEligibleContributionMonths(
+    params.joinBsYear,
+    params.joinBsMonth,
+    params.upToYear,
+    params.upToMonth,
+    graceDay
+  );
+
+  const finableMonths = eligibleMonths.filter(
+    (m) => params.today.getTime() > m.graceEnd.getTime()
+  );
+
+  return {
+    eligibleMonths,
+    eligibleMonthsCount: eligibleMonths.length,
+    maxContributionAmount: monthly.times(eligibleMonths.length),
+    finableMonths,
+    maxFineCount: finableMonths.length,
+    maxFineAmount: unitFine.times(finableMonths.length),
+  };
+}
+
+export interface OpeningDuePlan {
+  bsYear: number;
+  bsMonth: number;
+  monthStart: Date;
+  graceEnd: Date;
+  amount: Decimal;
+  paidAmount: Decimal;
+  status: 'PENDING' | 'PARTIAL' | 'PAID';
+}
+
+export interface OpeningFinePlan {
+  dueBsYear: number;
+  dueBsMonth: number;
+  amount: Decimal;
+  postedOn: Date;
+}
+
+/**
+ * Build opening contribution dues and contribution fines for an existing member,
+ * strictly bounded by their join date and eligible months.
+ */
+export function buildOpeningContributionDuesAndFines(params: {
+  joinBsYear: number;
+  joinBsMonth: number;
+  upToYear: number;
+  upToMonth: number;
+  monthlyAmount: Decimal | string | number;
+  accumulatedAmount: Decimal | string | number;
+  dueAmount: Decimal | string | number;
+  fineAmountTotal: Decimal | string | number;
+  graceDay?: number;
+  today: Date;
+  unitFineAmount?: Decimal | string | number;
+}): {
+  capacity: MemberContributionCapacity;
+  dues: OpeningDuePlan[];
+  fines: OpeningFinePlan[];
+} {
+  const graceDay = params.graceDay ?? 10;
+  const monthly = new Decimal(params.monthlyAmount.toString());
+  const acc = Decimal.max(0, new Decimal(params.accumulatedAmount.toString()));
+  const due = Decimal.max(0, new Decimal(params.dueAmount.toString()));
+  const fineTotal = Decimal.max(0, new Decimal(params.fineAmountTotal.toString()));
+  const unitFine = new Decimal((params.unitFineAmount ?? 200).toString());
+
+  if (monthly.lte(0)) {
+    throw new Error('Monthly installment amount must be positive.');
+  }
+
+  const capacity = calculateMemberContributionCapacity({
+    joinBsYear: params.joinBsYear,
+    joinBsMonth: params.joinBsMonth,
+    upToYear: params.upToYear,
+    upToMonth: params.upToMonth,
+    monthlyAmount: monthly,
+    graceDay,
+    today: params.today,
+    unitFineAmount: unitFine,
+  });
+
+  const totalEntered = acc.plus(due);
+  if (totalEntered.gt(capacity.maxContributionAmount)) {
+    const joinLabel = `${bsMonthName(params.joinBsMonth)} ${params.joinBsYear} BS`;
+    throw new Error(
+      `Total monthly contribution (NPR ${totalEntered.toFixed(2)}) exceeds the maximum ${capacity.eligibleMonthsCount} eligible month(s) since join date ${joinLabel} (max NPR ${capacity.maxContributionAmount.toFixed(2)}).`
+    );
+  }
+
+  if (fineTotal.gt(capacity.maxFineAmount)) {
+    const joinLabel = `${bsMonthName(params.joinBsMonth)} ${params.joinBsYear} BS`;
+    throw new Error(
+      `Monthly levy fine (NPR ${fineTotal.toFixed(2)}) exceeds the maximum ${capacity.maxFineCount} overdue month(s) past grace period since ${joinLabel} (max NPR ${capacity.maxFineAmount.toFixed(2)}).`
+    );
+  }
+
+  // Map unpaid dues to the most recent eligible months (working backwards from upToMonth),
+  // and paid accumulated amounts to the months immediately preceding them, never before join date.
+  const dues: OpeningDuePlan[] = [];
+  let dueRemaining = due;
+  let accRemaining = acc;
+
+  for (let i = capacity.eligibleMonths.length - 1; i >= 0; i--) {
+    const slot = capacity.eligibleMonths[i]!;
+    if (dueRemaining.gt(0)) {
+      const mDue = Decimal.min(dueRemaining, monthly);
+      dueRemaining = dueRemaining.minus(mDue);
+      const paid = monthly.minus(mDue);
+      dues.push({
+        bsYear: slot.bsYear,
+        bsMonth: slot.bsMonth,
+        monthStart: slot.monthStart,
+        graceEnd: slot.graceEnd,
+        amount: monthly,
+        paidAmount: paid,
+        status: paid.gt(0) ? 'PARTIAL' : 'PENDING',
+      });
+    } else if (accRemaining.gt(0)) {
+      const mAcc = Decimal.min(accRemaining, monthly);
+      accRemaining = accRemaining.minus(mAcc);
+      dues.push({
+        bsYear: slot.bsYear,
+        bsMonth: slot.bsMonth,
+        monthStart: slot.monthStart,
+        graceEnd: slot.graceEnd,
+        amount: monthly,
+        paidAmount: mAcc,
+        status: mAcc.gte(monthly) ? 'PAID' : 'PARTIAL',
+      });
+    }
+  }
+
+  // Sort chronologically (oldest first)
+  dues.sort((a, b) => (a.bsYear !== b.bsYear ? a.bsYear - b.bsYear : a.bsMonth - b.bsMonth));
+
+  // Map fines to eligible overdue months (oldest unpaid/partial past-grace dues first, then oldest past-grace months)
+  const fines: OpeningFinePlan[] = [];
+  if (fineTotal.gt(0)) {
+    const dueByKey = new Map(dues.map((d) => [`${d.bsYear}_${d.bsMonth}`, d]));
+    const finableSorted = [...capacity.finableMonths].sort((a, b) => {
+      const da = dueByKey.get(`${a.bsYear}_${a.bsMonth}`);
+      const db = dueByKey.get(`${b.bsYear}_${b.bsMonth}`);
+      const aUnpaid = da && da.status !== 'PAID' ? 0 : 1;
+      const bUnpaid = db && db.status !== 'PAID' ? 0 : 1;
+      if (aUnpaid !== bUnpaid) return aUnpaid - bUnpaid;
+      return a.bsYear !== b.bsYear ? a.bsYear - b.bsYear : a.bsMonth - b.bsMonth;
+    });
+
+    let fineRemaining = fineTotal;
+    for (const slot of finableSorted) {
+      if (fineRemaining.lte(0)) break;
+      const chunk = Decimal.min(fineRemaining, unitFine);
+      fineRemaining = fineRemaining.minus(chunk);
+      const postedOn = new Date(slot.graceEnd);
+      postedOn.setUTCDate(postedOn.getUTCDate() + 1);
+      fines.push({
+        dueBsYear: slot.bsYear,
+        dueBsMonth: slot.bsMonth,
+        amount: chunk,
+        postedOn,
+      });
+    }
+  }
+
+  return { capacity, dues, fines };
 }

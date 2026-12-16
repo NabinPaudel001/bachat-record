@@ -7,7 +7,9 @@ import { auditLog } from '@/server/audit';
 import { revalidatePath } from 'next/cache';
 import { Role, DueStatus, LoanStatus, FineStatus, FineType } from '@prisma/client';
 import { prisma } from '@/server/db';
-import { bsFromAd, adFromBs, graceEndOf, bsMonthRange } from '@/server/engines/bs';
+import { bsFromAd, adFromBs, graceEndOf, bsMonthRange, todayBS, todayNPT } from '@/server/engines/bs';
+import { buildOpeningContributionDuesAndFines } from '@/server/engines/contributions';
+import { getSetting } from '@/server/settings';
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 
@@ -142,8 +144,40 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
 
   try {
     const joinDate = new Date(data.joinDate);
+    const joinBs = bsFromAd(joinDate);
+    const curBs = todayBS();
+    const nptToday = todayNPT();
     const advanceBalance = new Decimal(data.advanceBalance?.toString() || '0');
     const chosenClass = (data.memberClass || 'A').toString().trim();
+
+    const contributionGraceDay = Number(await getSetting('contributionGraceDay')) || 10;
+    const contributionFineAmt = (await getSetting('contributionFine')) as Decimal;
+
+    // Validate & pre-compute opening dues and fines BEFORE creating the member
+    let openingPlan: ReturnType<typeof buildOpeningContributionDuesAndFines> | null = null;
+    if (!data.contributions || data.contributions.length === 0) {
+      openingPlan = buildOpeningContributionDuesAndFines({
+        joinBsYear: joinBs.year,
+        joinBsMonth: joinBs.month,
+        upToYear: curBs.year,
+        upToMonth: curBs.month,
+        monthlyAmount: data.monthlyAmount,
+        accumulatedAmount: Number(data.monthlyLevyAccumulated) || 0,
+        dueAmount: Number(data.monthlyLevyDue) || 0,
+        fineAmountTotal: Number(data.monthlyLevyFine) || 0,
+        graceDay: contributionGraceDay,
+        today: nptToday,
+        unitFineAmount: contributionFineAmt,
+      });
+    } else {
+      for (const c of data.contributions) {
+        if (c.bsYear < joinBs.year || (c.bsYear === joinBs.year && c.bsMonth < joinBs.month)) {
+          throw new Error(
+            `Contribution for ${c.bsYear}-${String(c.bsMonth).padStart(2, '0')} BS cannot precede join date (${joinBs.year}-${String(joinBs.month).padStart(2, '0')} BS).`
+          );
+        }
+      }
+    }
 
     // Create member first (outside transaction to get memberNo)
     const member = await createMember({
@@ -192,61 +226,21 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
               paidAmount: new Decimal(c.paidAmount),
               status: c.status as DueStatus,
               monthStart: adFromBs(c.bsYear, c.bsMonth, 1),
-              graceEnd: graceEndOf(c.bsYear, c.bsMonth, 15),
+              graceEnd: graceEndOf(c.bsYear, c.bsMonth, contributionGraceDay),
             });
           }
-        } else {
-          // Generate dues from Monthly Levy Accumulated and Monthly Levy Due amounts
-          const monthlyAmt = Math.max(1, Number(data.monthlyAmount) || 1000);
-          let dueRemaining = Math.max(0, Number(data.monthlyLevyDue) || 0);
-          let accRemaining = Math.max(0, Number(data.monthlyLevyAccumulated) || 0);
-
-          const curBs = bsFromAd(new Date());
-          let curYear = curBs.year;
-          let curMonth = curBs.month;
-
-          // Create unpaid due months working backwards from current month
-          while (dueRemaining > 0) {
-            const mDue = Math.min(dueRemaining, monthlyAmt);
-            dueRemaining -= mDue;
-            const isPartial = mDue < monthlyAmt;
+        } else if (openingPlan) {
+          for (const d of openingPlan.dues) {
             duesToCreate.push({
               memberId: member.id,
-              bsYear: curYear,
-              bsMonth: curMonth,
-              amount: new Decimal(monthlyAmt),
-              paidAmount: new Decimal(isPartial ? monthlyAmt - mDue : 0),
-              status: isPartial ? DueStatus.PARTIAL : DueStatus.PENDING,
-              monthStart: adFromBs(curYear, curMonth, 1),
-              graceEnd: graceEndOf(curYear, curMonth, 15),
+              bsYear: d.bsYear,
+              bsMonth: d.bsMonth,
+              amount: d.amount,
+              paidAmount: d.paidAmount,
+              status: d.status as DueStatus,
+              monthStart: d.monthStart,
+              graceEnd: d.graceEnd,
             });
-            curMonth--;
-            if (curMonth < 1) {
-              curMonth = 12;
-              curYear--;
-            }
-          }
-
-          // Create accumulated (paid) months continuing backwards
-          while (accRemaining > 0) {
-            const mAcc = Math.min(accRemaining, monthlyAmt);
-            accRemaining -= mAcc;
-            const isPartial = mAcc < monthlyAmt;
-            duesToCreate.push({
-              memberId: member.id,
-              bsYear: curYear,
-              bsMonth: curMonth,
-              amount: new Decimal(monthlyAmt),
-              paidAmount: new Decimal(mAcc),
-              status: isPartial ? DueStatus.PARTIAL : DueStatus.PAID,
-              monthStart: adFromBs(curYear, curMonth, 1),
-              graceEnd: graceEndOf(curYear, curMonth, 15),
-            });
-            curMonth--;
-            if (curMonth < 1) {
-              curMonth = 12;
-              curYear--;
-            }
           }
         }
 
@@ -348,7 +342,7 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
           }
         }
 
-        // 3. Batch Fine records
+        // 3. Batch Fine records (linked to exact ContributionDue month when applicable)
         const finesToCreate: {
           memberId: string;
           type: FineType;
@@ -357,6 +351,7 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
           waivedAmount: Decimal;
           status: FineStatus;
           postedOn: Date;
+          contributionDueId?: string;
         }[] = [];
 
         if (data.fines && data.fines.length > 0) {
@@ -372,17 +367,28 @@ export async function addExistingMemberAction(data: AddExistingMemberInput) {
             });
           }
         } else {
-          const levyFine = Math.max(0, Number(data.monthlyLevyFine) || 0);
-          if (levyFine > 0) {
-            finesToCreate.push({
-              memberId: member.id,
-              type: FineType.CONTRIBUTION,
-              amount: new Decimal(levyFine),
-              paidAmount: new Decimal(0),
-              waivedAmount: new Decimal(0),
-              status: FineStatus.PENDING,
-              postedOn: new Date(),
+          if (openingPlan && openingPlan.fines.length > 0) {
+            const createdDues = await tx.contributionDue.findMany({
+              where: { memberId: member.id },
+              select: { id: true, bsYear: true, bsMonth: true },
             });
+            const dueIdByMonth = new Map(
+              createdDues.map((d) => [`${d.bsYear}_${d.bsMonth}`, d.id])
+            );
+
+            for (const fPlan of openingPlan.fines) {
+              const dueId = dueIdByMonth.get(`${fPlan.dueBsYear}_${fPlan.dueBsMonth}`);
+              finesToCreate.push({
+                memberId: member.id,
+                type: FineType.CONTRIBUTION,
+                amount: fPlan.amount,
+                paidAmount: new Decimal(0),
+                waivedAmount: new Decimal(0),
+                status: FineStatus.PENDING,
+                postedOn: fPlan.postedOn,
+                ...(dueId ? { contributionDueId: dueId } : {}),
+              });
+            }
           }
 
           const loanFine = Math.max(0, Number(data.loanInterestFine) || 0);

@@ -1,6 +1,6 @@
 'use server';
 
-import { recordPayment } from '@/server/services/paymentService';
+import { recordPayment, voidPayment } from '@/server/services/paymentService';
 import { PaymentType } from '@/server/engines/paymentAllocation';
 import { requireRole } from '@/server/auth/rbac';
 import { auditLog } from '@/server/audit';
@@ -59,6 +59,51 @@ export async function recordPaymentAction(params: {
     revalidatePath('/dashboard');
 
     return { success: true, paymentId: payment.id, status: payment.status };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { error: msg };
+  }
+}
+
+export async function voidPaymentAction(params: {
+  paymentId: string;
+  reason: string;
+}) {
+  const user = await requireRole(Role.ADMIN, Role.TREASURER);
+
+  try {
+    const voided = await voidPayment({
+      paymentId: params.paymentId,
+      reason: params.reason,
+      user,
+    });
+
+    await auditLog({
+      userId: user.id,
+      action: 'VOID_PAYMENT',
+      entity: 'Payment',
+      entityId: voided.id,
+      after: {
+        receiptNo: voided.receiptNo,
+        memberId: voided.memberId,
+        amount: voided.amount,
+        status: voided.status,
+        voidReason: voided.voidReason,
+        voidedBy: { id: user.id, name: user.name, email: user.email, role: user.role },
+      },
+    });
+
+    revalidatePath('/payments');
+    revalidatePath('/register');
+    revalidatePath('/pending');
+    revalidatePath('/ledger');
+    revalidatePath('/fines');
+    revalidatePath('/loans');
+    revalidatePath(`/members/${voided.memberId}`);
+    revalidatePath('/dashboard');
+    revalidatePath('/reports');
+
+    return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     return { error: msg };

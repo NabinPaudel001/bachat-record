@@ -78,31 +78,65 @@ export async function updateMemberAction(data: {
     const joinDate = data.joinDate ? new Date(data.joinDate) : undefined;
     const joinBs = joinDate ? bsFromAd(joinDate) : undefined;
 
-    const updated = await prisma.member.update({
-      where: { id: data.memberId },
-      data: {
-        fullName: data.fullName,
-        phone: data.phone,
-        altPhone: data.altPhone || null,
-        email: data.email || null,
-        permanentAddress: data.permanentAddress,
-        currentAddress: data.currentAddress || null,
-        bankDetails: data.bankDetails || null,
-        notes: data.notes || null,
-        nomineeName: data.nomineeName || null,
-        nomineeRelation: data.nomineeRelation || null,
-        nomineePhone: data.nomineePhone || null,
-        monthlyAmount: new Decimal(data.monthlyAmount),
-        dob,
-        ...(joinDate && joinBs
-          ? {
-              joinDate,
-              joinBsYear: joinBs.year,
-              joinBsMonth: joinBs.month,
-            }
-          : {}),
-        ...(idNumberEnc !== undefined ? { idNumberEnc } : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (joinDate && joinBs) {
+        const preJoinDues = await tx.contributionDue.findMany({
+          where: {
+            memberId: data.memberId,
+            OR: [
+              { bsYear: { lt: joinBs.year } },
+              { bsYear: joinBs.year, bsMonth: { lt: joinBs.month } },
+            ],
+          },
+          include: { fines: true },
+        });
+
+        const hasPaidPreJoin = preJoinDues.some(
+          (d) => Number(d.paidAmount) > 0 || d.fines.some((f) => Number(f.paidAmount) > 0)
+        );
+        if (hasPaidPreJoin) {
+          throw new Error(
+            `Cannot move join date to ${joinBs.year}-${String(joinBs.month).padStart(2, '0')} BS because earlier contribution dues or fines already have recorded payments.`
+          );
+        }
+
+        if (preJoinDues.length > 0) {
+          const preJoinDueIds = preJoinDues.map((d) => d.id);
+          await tx.fine.deleteMany({
+            where: { contributionDueId: { in: preJoinDueIds }, paidAmount: 0 },
+          });
+          await tx.contributionDue.deleteMany({
+            where: { id: { in: preJoinDueIds } },
+          });
+        }
+      }
+
+      return tx.member.update({
+        where: { id: data.memberId },
+        data: {
+          fullName: data.fullName,
+          phone: data.phone,
+          altPhone: data.altPhone || null,
+          email: data.email || null,
+          permanentAddress: data.permanentAddress,
+          currentAddress: data.currentAddress || null,
+          bankDetails: data.bankDetails || null,
+          notes: data.notes || null,
+          nomineeName: data.nomineeName || null,
+          nomineeRelation: data.nomineeRelation || null,
+          nomineePhone: data.nomineePhone || null,
+          monthlyAmount: new Decimal(data.monthlyAmount),
+          dob,
+          ...(joinDate && joinBs
+            ? {
+                joinDate,
+                joinBsYear: joinBs.year,
+                joinBsMonth: joinBs.month,
+              }
+            : {}),
+          ...(idNumberEnc !== undefined ? { idNumberEnc } : {}),
+        },
+      });
     });
 
     await auditLog({

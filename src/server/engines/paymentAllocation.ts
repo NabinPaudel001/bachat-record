@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { bsMonthName } from '@/lib/format';
 
 export type PaymentType =
   | 'AUTOMATIC'
@@ -25,6 +26,11 @@ export interface PaymentFineItem {
   waivedAmount?: Decimal | string | number;
   postedOn: Date | string;
   status?: string;
+  contributionDueId?: string | null;
+  loanInterestPeriodId?: string | null;
+  bsYear?: number | null;
+  bsMonth?: number | null;
+  loanNo?: string | null;
 }
 
 export interface PaymentInterestPeriodItem {
@@ -344,6 +350,22 @@ export function allocateMemberPayment(params: {
     return a.bsMonth - b.bsMonth;
   });
 
+  const dueById = new Map(dues.map((d) => [d.id, d]));
+  const periodById = new Map<
+    string,
+    { bsYear: number; bsMonth: number; loanId: string; loanNo: string }
+  >();
+  for (const l of params.loans) {
+    for (const p of l.periods ?? []) {
+      periodById.set(p.id, {
+        bsYear: p.bsYear,
+        bsMonth: p.bsMonth,
+        loanId: l.id,
+        loanNo: l.loanNo,
+      });
+    }
+  }
+
   // Helpers to allocate specific categories
   const deductLoanFines = () => {
     for (const f of loanFines) {
@@ -355,12 +377,32 @@ export function allocateMemberPayment(params: {
 
       if (owed.gt(0)) {
         const alloc = Decimal.min(available, owed);
+        const linkedPeriod = f.loanInterestPeriodId
+          ? periodById.get(f.loanInterestPeriodId)
+          : undefined;
+        const bsYear = f.bsYear ?? linkedPeriod?.bsYear ?? undefined;
+        const bsMonth = f.bsMonth ?? linkedPeriod?.bsMonth ?? undefined;
+        const loanNo = f.loanNo ?? linkedPeriod?.loanNo ?? undefined;
+
+        let description: string;
+        if (bsYear != null && bsMonth != null) {
+          const monthLabel = `Year ${bsYear} Month ${bsMonth} (${bsMonthName(bsMonth)})`;
+          description = loanNo
+            ? `Loan ${loanNo} - ${monthLabel}`
+            : `${monthLabel} Interest Fine`;
+        } else {
+          description = `Opening Balance / Unlinked (Posted: ${new Date(f.postedOn).toLocaleDateString()})`;
+        }
+
         allocations.push({
           target: 'LOAN_FINE',
           fineId: f.id,
+          loanId: linkedPeriod?.loanId,
+          bsYear,
+          bsMonth,
           amount: alloc,
           label: 'Loan Interest Fine',
-          description: `Fine ID: ${f.id.slice(-6)} (Posted: ${new Date(f.postedOn).toLocaleDateString()})`,
+          description,
         });
         available = available.minus(alloc);
         totalLoanFine = totalLoanFine.plus(alloc);
@@ -378,12 +420,25 @@ export function allocateMemberPayment(params: {
 
       if (owed.gt(0)) {
         const alloc = Decimal.min(available, owed);
+        const linkedDue = f.contributionDueId
+          ? dueById.get(f.contributionDueId)
+          : undefined;
+        const bsYear = f.bsYear ?? linkedDue?.bsYear ?? undefined;
+        const bsMonth = f.bsMonth ?? linkedDue?.bsMonth ?? undefined;
+
+        const description =
+          bsYear != null && bsMonth != null
+            ? `Year ${bsYear} Month ${bsMonth} (${bsMonthName(bsMonth)}) Late Levy Penalty`
+            : 'Opening Balance / Unlinked (Late Levy Penalty)';
+
         allocations.push({
           target: 'CONTRIBUTION_FINE',
           fineId: f.id,
+          bsYear,
+          bsMonth,
           amount: alloc,
           label: 'Monthly Levy Fine',
-          description: `Fine ID: ${f.id.slice(-6)} (Late Levy Penalty)`,
+          description,
         });
         available = available.minus(alloc);
         totalLevyFine = totalLevyFine.plus(alloc);

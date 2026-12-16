@@ -17,6 +17,10 @@ export interface FineData {
   status: string;
   waivedByName?: string | null;
   waiveReason?: string | null;
+  dueBsYear?: number | null;
+  dueBsMonth?: number | null;
+  levyMonthLabel: string;
+  levyDetail: string;
   member: {
     id: string;
     memberNo: string;
@@ -28,11 +32,15 @@ export interface FineData {
 export function FinesList({
   fines,
   isAdmin,
+  defaultExpandedMemberId = null,
+  targetFineId = null,
 }: {
   fines: FineData[];
   isAdmin: boolean;
+  defaultExpandedMemberId?: string | null;
+  targetFineId?: string | null;
 }) {
-  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(defaultExpandedMemberId);
 
   // Group fines by member
   const memberMap = new Map<
@@ -144,6 +152,7 @@ export function FinesList({
                   <thead className="bg-muted/50 border-b text-xs text-muted-foreground uppercase">
                     <tr>
                       <th className="p-3">Penalty Type</th>
+                      <th className="p-3">For Month & Levy Detail</th>
                       <th className="p-3">Posted Date</th>
                       <th className="p-3 text-right">Fine Amount</th>
                       <th className="p-3 text-right">Paid</th>
@@ -156,13 +165,27 @@ export function FinesList({
                   <tbody className="divide-y">
                     {memberFines.map((f) => {
                       const rem = Math.max(0, f.amount - f.paidAmount - f.waivedAmount);
+                      const isTarget = targetFineId === f.id;
 
                       return (
-                        <tr key={f.id} className="hover:bg-muted/20">
+                        <tr
+                          key={f.id}
+                          className={
+                            isTarget
+                              ? 'bg-orange-50/70 dark:bg-orange-950/30 ring-1 ring-inset ring-orange-400'
+                              : 'hover:bg-muted/20'
+                          }
+                        >
                           <td className="p-3 font-mono text-xs">
                             <Badge variant="outline" className="text-[11px]">
                               {f.type}
                             </Badge>
+                          </td>
+                          <td className="p-3 text-xs">
+                            <div className="font-semibold text-foreground">{f.levyMonthLabel}</div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              {f.levyDetail}
+                            </div>
                           </td>
                           <td className="p-3 text-muted-foreground text-xs">{f.postedOn}</td>
                           <td className="p-3 text-right font-mono">{formatNPR(f.amount)}</td>
@@ -200,6 +223,7 @@ export function FinesList({
                               <WaiveFineModal
                                 fineId={f.id}
                                 memberInfo={`${f.member.fullName} (${f.member.memberNo})`}
+                                levySummary={`${f.levyMonthLabel} — ${f.levyDetail}`}
                                 remainingAmount={rem}
                               />
                             ) : (

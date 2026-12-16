@@ -15,11 +15,12 @@ const SYNC_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes cooldown between auto-syncs
  * Posts Rs 200 fine for any missed contributions past the 10-day grace period.
  * Completely batched: Uses Sets and createMany to prevent N+1 query floods.
  */
-export async function syncMemberDues(targetYear?: number): Promise<{ duesCreated: number; finesPosted: number }> {
+export async function syncMemberDues(_targetYear?: number): Promise<{ duesCreated: number; finesPosted: number }> {
   const nptToday = todayNPT();
   const bsToday = todayBS();
-  const upToYear = targetYear ? Math.max(targetYear, bsToday.year) : bsToday.year;
-  const upToMonth = upToYear === bsToday.year ? bsToday.month : 12;
+  // Never generate contribution dues for future BS months/years beyond today
+  const upToYear = bsToday.year;
+  const upToMonth = bsToday.month;
 
   let duesCreated = 0;
   let finesPosted = 0;
@@ -145,13 +146,22 @@ export async function syncMemberDues(targetYear?: number): Promise<{ duesCreated
         where: {
           status: { in: ['PENDING', 'PARTIAL'] },
           graceEnd: { lt: nptToday },
+          member: { status: 'ACTIVE' },
         },
         select: {
           id: true,
           memberId: true,
+          bsYear: true,
+          bsMonth: true,
           amount: true,
           paidAmount: true,
           graceEnd: true,
+          member: {
+            select: {
+              joinBsYear: true,
+              joinBsMonth: true,
+            },
+          },
         },
       }),
       prisma.fine.findMany({
@@ -175,6 +185,13 @@ export async function syncMemberDues(targetYear?: number): Promise<{ duesCreated
 
     for (const due of lateDues) {
       if (existingFineDueSet.has(due.id)) continue;
+      // Never fine a contribution month that precedes the member's join BS month
+      if (
+        due.bsYear < due.member.joinBsYear ||
+        (due.bsYear === due.member.joinBsYear && due.bsMonth < due.member.joinBsMonth)
+      ) {
+        continue;
+      }
 
       const toFine = fineDue(
         {

@@ -50,6 +50,11 @@ export interface MemberOption {
     waivedAmount: string;
     postedOn: string;
     status: string;
+    contributionDueId?: string | null;
+    loanInterestPeriodId?: string | null;
+    bsYear?: number | null;
+    bsMonth?: number | null;
+    loanNo?: string | null;
   }[];
 }
 
@@ -171,7 +176,7 @@ export function PaymentForm({
   const [memberId, setMemberId] = useState(defaultMemberId || (members[0]?.id ?? ''));
   const [paymentType, setPaymentType] = useState<PaymentType>('AUTOMATIC');
   const [loanId, setLoanId] = useState('');
-  const [amount, setAmount] = useState('1000');
+  const [amount, setAmount] = useState('0');
   const [method, setMethod] = useState('CASH');
   const [receiptNo, setReceiptNo] = useState(`RCP-${Math.floor(100000 + Math.random() * 900000)}`);
   const [paymentDate] = useState<string>(() => new Date().toISOString());
@@ -269,6 +274,7 @@ export function PaymentForm({
         setError(res.error);
       } else {
         setSuccess('Payment recorded and posted successfully!');
+        setAmount('0');
         setReceiptNo(`RCP-${Math.floor(100000 + Math.random() * 900000)}`);
         router.refresh();
       }

@@ -1,7 +1,7 @@
 import { prisma } from '@/server/db';
 import { todayBS } from '@/server/engines/bs';
 import { syncAllFinancials } from '@/server/services/syncService';
-import { formatNPR, BS_MONTHS } from '@/lib/format';
+import { formatNPR, BS_MONTHS, bsMonthName } from '@/lib/format';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import Link from 'next/link';
 
@@ -121,7 +121,19 @@ export default async function ContributionRegisterPage({
                       }
 
                       totalPaidYear += Number(due.paidAmount);
-                      const hasFine = due.fines.length > 0;
+                      const activeFine = due.fines.find(
+                        (f) => f.status === 'PENDING' || f.status === 'PARTIAL'
+                      );
+                      const resolvedFine = !activeFine ? due.fines[0] : undefined;
+                      const targetFine = activeFine ?? resolvedFine;
+                      const remainingFine = activeFine
+                        ? Math.max(
+                            0,
+                            Number(activeFine.amount) -
+                              Number(activeFine.paidAmount) -
+                              Number(activeFine.waivedAmount)
+                          )
+                        : 0;
 
                       let cellBg = 'bg-rose-50 text-rose-700 hover:bg-rose-100';
                       if (due.status === 'PAID') {
@@ -142,13 +154,24 @@ export default async function ContributionRegisterPage({
                               : Number(due.paidAmount) > 0
                               ? Number(due.paidAmount)
                               : 'Due'}
-                            {hasFine && (
-                              <span
-                                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-red-600 ring-1 ring-white"
-                                title="Late fine posted"
-                              />
-                            )}
                           </Link>
+                          {targetFine && (
+                            <Link
+                              href={`/fines?memberId=${m.id}&bsYear=${due.bsYear}&bsMonth=${due.bsMonth}&fineId=${targetFine.id}`}
+                              className="absolute top-0.5 right-0.5 z-10 p-0.5 rounded-full hover:scale-125 transition-transform"
+                              title={
+                                activeFine
+                                  ? `Fine imposed for ${bsMonthName(due.bsMonth)} ${due.bsYear} BS (${formatNPR(remainingFine)} due) — Click to view or waive`
+                                  : `Fine ${targetFine.status} for ${bsMonthName(due.bsMonth)} ${due.bsYear} BS — Click to view details`
+                              }
+                            >
+                              <span
+                                className={`block h-2 w-2 rounded-full ring-1 ring-white ${
+                                  activeFine ? 'bg-red-600' : 'bg-slate-400'
+                                }`}
+                              />
+                            </Link>
+                          )}
                         </td>
                       );
                     })}
