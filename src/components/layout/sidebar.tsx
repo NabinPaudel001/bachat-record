@@ -67,7 +67,7 @@ export function Sidebar({ userRole }: { userRole?: string }) {
   return (
     <>
       {/* Mobile Top Bar with Hamburger */}
-      <div className="md:hidden flex items-center justify-between p-4 border-b bg-card">
+      <div className="md:hidden flex items-center justify-between p-4 border-b bg-card print:hidden">
         <Link href="/dashboard" className="font-bold text-base text-primary truncate">
           Magar Maitri Bachat Samuha
         </Link>
@@ -91,7 +91,7 @@ export function Sidebar({ userRole }: { userRole?: string }) {
       {/* Sidebar navigation */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 border-r bg-card flex flex-col transition-transform duration-200 md:static md:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 w-64 border-r bg-card flex flex-col transition-transform duration-200 md:static md:translate-x-0 print:hidden',
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >

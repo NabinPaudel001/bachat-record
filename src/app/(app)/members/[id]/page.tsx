@@ -8,7 +8,8 @@ import { notFound } from 'next/navigation';
 import { Role } from '@prisma/client';
 import { CloseAccountModal } from './close-account-modal';
 import { EditMemberModal } from './edit-member-modal';
-import { PrintButton } from '@/components/ui/print-button';
+import { MemberStatement } from './member-statement';
+import { todayNPT } from '@/server/engines/bs';
 
 export const runtime = 'nodejs';
 
@@ -30,11 +31,12 @@ export default async function MemberDetailPage({
 
   const activeLoan = member.loans.find((l) => l.status === 'ACTIVE');
   const isAdmin = user.role === Role.ADMIN;
+  const todayAd = todayNPT().toISOString().split('T')[0];
 
   return (
     <div className="space-y-6">
       {/* Member Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-4 print:hidden">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight">{member.fullName}</h1>
@@ -112,7 +114,7 @@ export default async function MemberDetailPage({
       </div>
 
       {/* Summary KPI Tiles */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 print:hidden">
         <Card className="p-4">
           <div className="text-xs font-medium text-muted-foreground">Total Deposited</div>
           <div className="text-lg font-bold text-emerald-600 mt-1 font-mono">
@@ -140,7 +142,7 @@ export default async function MemberDetailPage({
       </div>
 
       {/* Tabs Bar */}
-      <div className="border-b flex gap-4 text-sm font-medium">
+      <div className="border-b flex gap-4 text-sm font-medium print:hidden">
         <Link
           href={`/members/${member.id}?tab=overview`}
           className={`pb-2 border-b-2 transition-colors ${
@@ -345,6 +347,172 @@ export default async function MemberDetailPage({
         </Card>
       )}
 
+      {/* Tab: Loans */}
+      {tab === 'loans' && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader className="p-4 border-b flex flex-row items-center justify-between">
+              <CardTitle className="text-base">Loan History & Active Loans</CardTitle>
+              <Link
+                href="/loans"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Go to Loans Management →
+              </Link>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="border-b text-xs text-muted-foreground uppercase bg-muted/40">
+                  <tr>
+                    <th className="p-3">Loan No</th>
+                    <th className="p-3">Disbursed / Purpose</th>
+                    <th className="p-3 text-right">Original Amount</th>
+                    <th className="p-3 text-right">Principal Outstanding</th>
+                    <th className="p-3 text-right">Rate</th>
+                    <th className="p-3 text-right">Unpaid Interest</th>
+                    <th className="p-3">Guarantors (Ref)</th>
+                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {member.loans.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="p-6 text-center text-muted-foreground">
+                        No loans recorded for this member.
+                      </td>
+                    </tr>
+                  ) : (
+                    member.loans.map((l) => {
+                      const unpaidInterest = l.periods.reduce((sum, p) => {
+                        const unp = Number(p.accrued) - Number(p.paid) - Number(p.capitalised);
+                        return sum + (unp > 0 ? unp : 0);
+                      }, 0);
+
+                      return (
+                        <tr key={l.id} className="hover:bg-muted/30">
+                          <td className="p-3 font-mono font-semibold text-primary">
+                            <Link href={`/loans/${l.id}`} className="hover:underline">
+                              {l.loanNo}
+                            </Link>
+                          </td>
+                          <td className="p-3 text-xs">
+                            <div className="font-medium">
+                              {l.disbursedOn ? l.disbursedOn.toISOString().split('T')[0] : 'Pending Approval'}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {l.purpose || '—'}
+                            </div>
+                          </td>
+                          <td className="p-3 text-right font-mono">
+                            {formatNPR(l.amount.toString())}
+                          </td>
+                          <td className="p-3 text-right font-mono font-bold text-blue-600">
+                            {formatNPR(l.principalOutstanding.toString())}
+                          </td>
+                          <td className="p-3 text-right font-mono text-xs">
+                            {Number(l.rateAtStart).toFixed(2)}%
+                          </td>
+                          <td className="p-3 text-right font-mono text-amber-600">
+                            {unpaidInterest > 0 ? formatNPR(unpaidInterest) : '—'}
+                          </td>
+                          <td className="p-3 text-xs text-muted-foreground">
+                            {l.guarantors.length > 0
+                              ? l.guarantors.map((g) => `${g.member.fullName} (${g.member.memberNo})`).join(', ')
+                              : '—'}
+                          </td>
+                          <td className="p-3 text-center">
+                            <Badge
+                              variant={
+                                l.status === 'ACTIVE'
+                                  ? 'success'
+                                  : l.status === 'PENDING_APPROVAL'
+                                  ? 'warning'
+                                  : 'secondary'
+                              }
+                              className="text-[10px]"
+                            >
+                              {l.status}
+                            </Badge>
+                          </td>
+                          <td className="p-3 text-right">
+                            <Link
+                              href={`/loans/${l.id}`}
+                              className="text-xs font-semibold text-primary hover:underline"
+                            >
+                              Manage →
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+
+          {member.loans.some((l) => l.events.length > 0) && (
+            <Card>
+              <CardHeader className="p-4 border-b">
+                <CardTitle className="text-base">Loan Activity &amp; Events</CardTitle>
+              </CardHeader>
+              <CardContent className="p-0 overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="border-b text-xs text-muted-foreground uppercase bg-muted/40">
+                    <tr>
+                      <th className="p-3">Date</th>
+                      <th className="p-3">Loan No</th>
+                      <th className="p-3">Event Type</th>
+                      <th className="p-3">Reason / Note</th>
+                      <th className="p-3 text-right">Amount</th>
+                      <th className="p-3 text-right">Principal After</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {member.loans
+                      .flatMap((l) =>
+                        l.events.map((ev) => ({
+                          ...ev,
+                          loanNo: l.loanNo,
+                          loanId: l.id,
+                        }))
+                      )
+                      .sort((a, b) => b.eventDate.getTime() - a.eventDate.getTime())
+                      .map((ev) => (
+                        <tr key={ev.id} className="hover:bg-muted/30">
+                          <td className="p-3 font-mono text-xs text-muted-foreground">
+                            {ev.eventDate.toISOString().split('T')[0]}
+                          </td>
+                          <td className="p-3 font-mono text-xs font-semibold text-primary">
+                            <Link href={`/loans/${ev.loanId}`} className="hover:underline">
+                              {ev.loanNo}
+                            </Link>
+                          </td>
+                          <td className="p-3">
+                            <Badge variant="outline" className="text-[10px]">
+                              {ev.type}
+                            </Badge>
+                          </td>
+                          <td className="p-3 text-xs text-muted-foreground">
+                            {ev.reason || '—'}
+                          </td>
+                          <td className="p-3 text-right font-mono">
+                            {formatNPR(ev.amount.toString())}
+                          </td>
+                          <td className="p-3 text-right font-mono font-medium">
+                            {formatNPR(ev.principalAfter.toString())}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
       {/* Tab: Fines */}
       {tab === 'fines' && (
         <Card>
@@ -427,37 +595,99 @@ export default async function MemberDetailPage({
 
       {/* Tab: Statement */}
       {tab === 'statement' && (
-        <Card className="print:shadow-none print:border-none p-6">
-          <div className="flex justify-between items-start border-b pb-4 mb-4">
-            <div>
-              <h2 className="text-xl font-bold">Magar Maitri Bachat Samuha — Member Statement</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Member: {member.fullName} ({member.memberNo}) • Class {member.memberClass}
-              </p>
-            </div>
-            <PrintButton />
-          </div>
-
-          <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-muted-foreground">Total Cumulative Deposit:</p>
-                <p className="text-xl font-bold font-mono text-emerald-600">{formatNPR(member.totalDeposited)}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Advance Credit Available:</p>
-                <p className="text-xl font-bold font-mono">{formatNPR(member.advanceBalance.toString())}</p>
-              </div>
-            </div>
-
-            <div className="border-t pt-4">
-              <h4 className="font-semibold mb-2">Statement Summary</h4>
-              <p className="text-xs text-muted-foreground">
-                Official statement generated from the immutable ledger. For questions contact the group treasurer.
-              </p>
-            </div>
-          </div>
-        </Card>
+        <MemberStatement
+          todayAd={todayAd}
+          member={{
+            id: member.id,
+            memberNo: member.memberNo,
+            fullName: member.fullName,
+            memberClass: member.memberClass,
+            status: member.status,
+            phone: member.phone,
+            altPhone: member.altPhone,
+            email: member.email,
+            permanentAddress: member.permanentAddress,
+            currentAddress: member.currentAddress,
+            idNumber: member.idNumber,
+            nomineeName: member.nomineeName,
+            nomineeRelation: member.nomineeRelation,
+            nomineePhone: member.nomineePhone,
+            joinDate: member.joinDate.toISOString().split('T')[0],
+            joinBsYear: member.joinBsYear,
+            joinBsMonth: member.joinBsMonth,
+            monthlyAmount: member.monthlyAmount.toString(),
+            advanceBalance: member.advanceBalance.toString(),
+            totalDeposited: member.totalDeposited.toString(),
+            pendingContribution: member.pendingContribution.toString(),
+            pendingFinesTotal: member.pendingFinesContribution
+              .plus(member.pendingFinesLoan)
+              .toString(),
+            totalLoanPrincipal: member.totalLoanPrincipal.toString(),
+          }}
+          dues={member.dues.map((d) => ({
+            id: d.id,
+            bsYear: d.bsYear,
+            bsMonth: d.bsMonth,
+            monthStart: d.monthStart.toISOString().split('T')[0],
+            amount: d.amount.toString(),
+            paidAmount: d.paidAmount.toString(),
+            status: d.status,
+          }))}
+          fines={member.fines.map((f) => ({
+            id: f.id,
+            type: f.type,
+            amount: f.amount.toString(),
+            paidAmount: f.paidAmount.toString(),
+            waivedAmount: f.waivedAmount.toString(),
+            status: f.status,
+            postedOn: f.postedOn.toISOString().split('T')[0],
+            waiveReason: f.waiveReason,
+            monthLabel: f.contributionDue
+              ? `${bsMonthName(f.contributionDue.bsMonth)} ${f.contributionDue.bsYear} BS`
+              : f.type === 'LOAN_INTEREST'
+              ? 'Loan interest period'
+              : 'Opening / Unlinked',
+          }))}
+          loans={member.loans.map((l) => {
+            const unpaidInt = l.periods.reduce((sum, p) => {
+              const unp = Number(p.accrued) - Number(p.paid) - Number(p.capitalised);
+              return sum + (unp > 0 ? unp : 0);
+            }, 0);
+            return {
+              id: l.id,
+              loanNo: l.loanNo,
+              amount: l.amount.toString(),
+              principalOutstanding: l.principalOutstanding.toString(),
+              rateAtStart: l.rateAtStart.toString(),
+              purpose: l.purpose,
+              disbursedOn: l.disbursedOn ? l.disbursedOn.toISOString().split('T')[0] : null,
+              closedOn: l.closedOn ? l.closedOn.toISOString().split('T')[0] : null,
+              status: l.status,
+              guarantors: l.guarantors.map(
+                (g) => `${g.member.fullName} (${g.member.memberNo})`
+              ),
+              unpaidInterest: unpaidInt.toFixed(2),
+              events: l.events.map((ev) => ({
+                id: ev.id,
+                type: ev.type,
+                amount: ev.amount.toString(),
+                eventDate: ev.eventDate.toISOString().split('T')[0],
+                principalAfter: ev.principalAfter.toString(),
+                reason: ev.reason,
+              })),
+            };
+          })}
+          payments={member.payments.map((p) => ({
+            id: p.id,
+            receiptNo: p.receiptNo,
+            kind: p.kind,
+            amount: p.amount.toString(),
+            method: p.method,
+            paymentDate: p.paymentDate.toISOString().split('T')[0],
+            status: p.status,
+            note: p.note,
+          }))}
+        />
       )}
     </div>
   );

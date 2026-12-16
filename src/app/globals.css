@@ -57,6 +57,7 @@ body {
 
 /* Print stylesheet for receipts and statements */
 @media print {
+  @page { size: A4; margin: 12mm; }
   .no-print { display: none !important; }
   body { background: white; }
 }

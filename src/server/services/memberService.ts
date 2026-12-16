@@ -200,10 +200,17 @@ export async function getMemberProfile(memberId: string, userRole: Role) {
         },
       },
       loans: {
+        orderBy: { loanNo: 'desc' },
         include: {
           guarantors: { include: { member: { select: { id: true, memberNo: true, fullName: true } } } },
-          periods: true,
-          events: true,
+          periods: { orderBy: [{ bsYear: 'desc' }, { bsMonth: 'desc' }] },
+          events: { orderBy: { eventDate: 'desc' } },
+        },
+      },
+      payments: {
+        orderBy: { paymentDate: 'desc' },
+        include: {
+          allocations: true,
         },
       },
       guarantees: {

@@ -13,7 +13,7 @@ export async function Header() {
   const dateStr = formatBSDate(bsToday.year, bsToday.month, bsToday.day, nptToday);
 
   return (
-    <header className="h-14 border-b bg-card px-4 md:px-6 flex items-center justify-between">
+    <header className="h-14 border-b bg-card px-4 md:px-6 flex items-center justify-between print:hidden">
       <div className="flex items-center gap-2">
         <span className="text-xs md:text-sm font-medium text-muted-foreground">
           📅 {dateStr}
