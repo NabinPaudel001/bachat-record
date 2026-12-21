@@ -26,6 +26,7 @@ export default async function DashboardPage() {
   let totalLoansOut = new Decimal(0);
   let pendingFines = new Decimal(0);
   let pendingContributions = new Decimal(0);
+  let cashOnHand = new Decimal(0);
   let activeMembersCount = 0;
 
   try {
@@ -84,12 +85,18 @@ export default async function DashboardPage() {
     if (investments._sum.currentValue) {
       totalInvested = new Decimal(investments._sum.currentValue.toString());
     }
+
+    // Actual Cash on Hand from Ledger Account 1000 (Cash and Bank)
+    const cashAgg = await prisma.journalLine.aggregate({
+      where: { account: { code: '1000' } },
+      _sum: { debit: true, credit: true },
+    });
+    const cashDebit = new Decimal((cashAgg._sum.debit ?? 0).toString());
+    const cashCredit = new Decimal((cashAgg._sum.credit ?? 0).toString());
+    cashOnHand = cashDebit.minus(cashCredit);
   } catch (err) {
     console.error('Error fetching dashboard metrics:', err);
   }
-
-  // Estimated cash on hand = deposits - loans - investments (simplified or from account 1000)
-  const cashOnHand = Decimal.max(0, totalDeposited.minus(totalLoansOut).minus(totalInvested));
 
   const stats = [
     {
@@ -117,10 +124,10 @@ export default async function DashboardPage() {
       href: '/loans',
     },
     {
-      title: 'Estimated Cash on Hand',
+      title: 'Cash on Hand',
       value: formatNPR(cashOnHand),
       icon: PiggyBank,
-      desc: 'Available liquid fund',
+      desc: 'Ledger balance (Acct 1000)',
       color: 'text-indigo-600',
       href: '/ledger',
     },

@@ -211,6 +211,20 @@ export async function approveAndDisburseLoan(params: {
       tx
     );
 
+    const incomeAcct = await tx.account.findUnique({ where: { code: '4300' }, select: { id: true } });
+    if (incomeAcct) {
+      await tx.otherIncome.create({
+        data: {
+          date: params.disbursementDate,
+          accountId: incomeAcct.id,
+          amount: serviceCharge,
+          source: `Loan Service Charge (${loan.loanNo})`,
+          note: `Disbursement service charge - ${loan.borrower.fullName}`,
+          journalId: chargeJournal.id,
+        },
+      });
+    }
+
     // 2. Record LoanEvent DISBURSE & SERVICE_CHARGE
     await tx.loanEvent.create({
       data: {
@@ -251,7 +265,7 @@ export async function approveAndDisburseLoan(params: {
         approvedById: params.adminUser.id,
       },
     });
-  });
+  }, { timeout: 30000 });
 }
 
 /**
@@ -340,7 +354,7 @@ export async function convertInterestToPrincipal(params: {
         principalOutstanding: result.newPrincipal,
       },
     });
-  });
+  }, { timeout: 30000 });
 }
 
 /**
@@ -504,6 +518,20 @@ export async function renewLoan(params: {
       ? `Annual renewal: ${params.reason.trim()}`
       : 'Annual loan renewal service charge (1% or min NPR 500)';
 
+    const incomeAcct = await tx.account.findUnique({ where: { code: '4300' }, select: { id: true } });
+    if (incomeAcct) {
+      await tx.otherIncome.create({
+        data: {
+          date: params.renewalDate,
+          accountId: incomeAcct.id,
+          amount: serviceCharge,
+          source: `Loan Renewal Fee (${loan.loanNo})`,
+          note: `${reasonText} - ${loan.borrower.fullName}`,
+          journalId: journal.id,
+        },
+      });
+    }
+
     await tx.loanEvent.create({
       data: {
         loanId: loan.id,
@@ -526,5 +554,5 @@ export async function renewLoan(params: {
     });
 
     return { loan: updatedLoan, serviceCharge };
-  });
+  }, { timeout: 30000 });
 }

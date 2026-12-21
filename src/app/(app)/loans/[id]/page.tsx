@@ -10,6 +10,7 @@ import { CapitaliseModal } from './capitalise-modal';
 import { RenewLoanModal } from './renew-modal';
 import { ApproveLoanButton } from '../approve-button';
 import { computeNextRenewalDate, calculateLoanServiceCharge } from '@/server/engines/loans';
+import Decimal from 'decimal.js';
 
 export const runtime = 'nodejs';
 
@@ -49,12 +50,15 @@ export default async function LoanDetailPage({
     : null;
   const renewalServiceCharge = calculateLoanServiceCharge(loan.principalOutstanding);
 
-  // Calculate unpaid accrued interest
-  let totalUnpaidInterest = 0;
+  // Calculate unpaid accrued interest using Decimal to avoid floating-point drift
+  let totalUnpaidInterestDec = new Decimal(0);
   for (const p of loan.periods) {
-    const unp = Number(p.accrued) - Number(p.paid) - Number(p.capitalised);
-    if (unp > 0) totalUnpaidInterest += unp;
+    const unp = new Decimal(p.accrued.toString())
+      .minus(p.paid.toString())
+      .minus(p.capitalised.toString());
+    if (unp.gt(0)) totalUnpaidInterestDec = totalUnpaidInterestDec.plus(unp);
   }
+  const totalUnpaidInterest = totalUnpaidInterestDec.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
 
   return (
     <div className="space-y-6">
@@ -192,7 +196,7 @@ export default async function LoanDetailPage({
               <strong className="text-foreground">Service Charge Policy:</strong> 1% of principal or NPR 500 flat (whichever is higher) on disbursement and each annual renewal.
             </p>
             {loan.status === 'ACTIVE' && (
-              <p>
+              <div>
                 <strong className="text-foreground">Annual Renewal:</strong>{' '}
                 Next due <span className="font-mono">{nextRenewalLabel}</span>
                 {daysUntilRenewal !== null && daysUntilRenewal <= 0 && (
@@ -204,7 +208,7 @@ export default async function LoanDetailPage({
                 {' '}• Renewals completed: <span className="font-mono">{loan.renewalCount}</span>
                 {loan.lastRenewedOn && ` (Last: ${loan.lastRenewedOn.toISOString().split('T')[0]})`}
                 {' '}• Next renewal fee: <span className="font-mono">{formatNPR(renewalServiceCharge.toString())}</span>
-              </p>
+              </div>
             )}
           </CardContent>
         </Card>

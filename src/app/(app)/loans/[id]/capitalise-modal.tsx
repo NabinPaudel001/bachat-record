@@ -16,8 +16,9 @@ export function CapitaliseModal({
   loanNo: string;
   totalUnpaidInterest: number;
 }) {
+  const maxUnpaidInterest = Math.round(totalUnpaidInterest * 100) / 100;
   const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState(totalUnpaidInterest.toString());
+  const [amount, setAmount] = useState(maxUnpaidInterest.toFixed(2));
   const [reason, setReason] = useState('Quarterly interest capitalisation per loan agreement');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,16 +87,16 @@ export function CapitaliseModal({
                   <label className="text-xs font-semibold">Amount to Convert (NPR) *</label>
                   <input
                     type="number"
-                    max={totalUnpaidInterest}
-                    min="1"
-                    step="50"
+                    max={maxUnpaidInterest.toFixed(2)}
+                    min="0.01"
+                    step="0.01"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     className="h-9 w-full rounded border bg-background px-3 text-sm font-mono"
                   />
                   <span className="text-[11px] text-muted-foreground">
-                    Max available unpaid interest: {formatNPR(totalUnpaidInterest)}
+                    Max available unpaid interest: {formatNPR(maxUnpaidInterest)}
                   </span>
                 </div>
 
