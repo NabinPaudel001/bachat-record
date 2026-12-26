@@ -1,5 +1,5 @@
 import { prisma } from '@/server/db';
-import { todayBS, todayNPT } from '@/server/engines/bs';
+import { bsFromAd, todayBS, todayNPT } from '@/server/engines/bs';
 import { generateDues, fineDue } from '@/server/engines/contributions';
 import { generateLoanInterestPeriods } from '@/server/engines/loans';
 import { getSetting } from '@/server/settings';
@@ -29,8 +29,8 @@ export async function syncMemberDues(_targetYear?: number): Promise<{ duesCreate
     const contributionFineAmt = (await getSetting('contributionFine')) as Decimal; // Rs 200
     const contributionGraceDay = Number(await getSetting('contributionGraceDay')) || 10;
 
-    // 1. Single batch fetch of active members and existing dues
-    const [activeMembers, existingDues] = await Promise.all([
+    // 1. Single batch fetch of active members, existing dues, and existing-member import records
+    const [activeMembers, existingDues, existingMemberImports] = await Promise.all([
       prisma.member.findMany({
         where: { status: 'ACTIVE' },
         select: {
@@ -39,6 +39,7 @@ export async function syncMemberDues(_targetYear?: number): Promise<{ duesCreate
           joinBsMonth: true,
           monthlyAmount: true,
           advanceBalance: true,
+          createdAt: true,
         },
       }),
       prisma.contributionDue.findMany({
@@ -49,7 +50,18 @@ export async function syncMemberDues(_targetYear?: number): Promise<{ duesCreate
           bsMonth: true,
         },
       }),
+      prisma.auditLog.findMany({
+        where: {
+          action: 'CREATE_EXISTING_MEMBER',
+          entity: 'Member',
+        },
+        select: { entityId: true },
+      }),
     ]);
+
+    const importedMemberIds = new Set(
+      existingMemberImports.map((a) => a.entityId).filter((id): id is string => Boolean(id))
+    );
 
     const existingDueKeySet = new Set(
       existingDues.map((d) => `${d.memberId}_${d.bsYear}_${d.bsMonth}`)
@@ -70,11 +82,33 @@ export async function syncMemberDues(_targetYear?: number): Promise<{ duesCreate
     const advanceDeductions = new Map<string, Decimal>();
 
     for (const member of activeMembers) {
+      // For existing members onboarded with admin-entered opening balances, never auto-backfill
+      // pending dues from their historical joinDate — only generate future monthly dues starting
+      // the BS month AFTER they were added to the system.
+      let startYear = member.joinBsYear;
+      let startMonth = member.joinBsMonth;
+
+      if (importedMemberIds.has(member.id)) {
+        const createdBs = bsFromAd(member.createdAt);
+        const nextAfterCreated =
+          createdBs.month === 12
+            ? { year: createdBs.year + 1, month: 1 }
+            : { year: createdBs.year, month: createdBs.month + 1 };
+
+        if (
+          nextAfterCreated.year > startYear ||
+          (nextAfterCreated.year === startYear && nextAfterCreated.month > startMonth)
+        ) {
+          startYear = nextAfterCreated.year;
+          startMonth = nextAfterCreated.month;
+        }
+      }
+
       const generated = generateDues(
         {
           id: member.id,
-          joinBsYear: member.joinBsYear,
-          joinBsMonth: member.joinBsMonth,
+          joinBsYear: startYear,
+          joinBsMonth: startMonth,
           monthlyAmount: member.monthlyAmount,
         },
         upToYear,

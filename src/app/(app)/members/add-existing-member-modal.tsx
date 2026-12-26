@@ -1,15 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { UserPlus, X, Wallet, ShieldCheck, DollarSign, Calendar, Info, Layers, AlertTriangle } from 'lucide-react';
+import { UserPlus, X, Wallet, ShieldCheck, DollarSign, Info, Layers } from 'lucide-react';
 import { NepaliDatePicker } from '@/components/ui/nepali-date-picker';
 import { addExistingMemberAction } from './actions';
-import { bsFromAd, todayBS, todayNPT } from '@/server/engines/bs';
-import { calculateMemberContributionCapacity } from '@/server/engines/contributions';
-import { bsMonthName, formatNPR } from '@/lib/format';
 
 export function AddExistingMemberModal() {
   const [open, setOpen] = useState(false);
@@ -48,44 +45,6 @@ export function AddExistingMemberModal() {
   const [loanInterestFine, setLoanInterestFine] = useState('0');
   const [advanceBalance, setAdvanceBalance] = useState('0');
 
-  const contributionGuidance = useMemo(() => {
-    if (!joinDate) return null;
-    const monthly = parseFloat(monthlyAmount) || 0;
-    if (monthly <= 0) return null;
-    try {
-      const joinBs = bsFromAd(joinDate);
-      const curBs = todayBS();
-      const cap = calculateMemberContributionCapacity({
-        joinBsYear: joinBs.year,
-        joinBsMonth: joinBs.month,
-        upToYear: curBs.year,
-        upToMonth: curBs.month,
-        monthlyAmount: monthly,
-        graceDay: 10,
-        today: todayNPT(),
-        unitFineAmount: 200,
-      });
-      const enteredContrib = (parseFloat(monthlyLevyAccumulated) || 0) + (parseFloat(monthlyLevyDue) || 0);
-      const enteredFine = parseFloat(monthlyLevyFine) || 0;
-      const contribExceeded = enteredContrib > cap.maxContributionAmount.toNumber();
-      const fineExceeded = enteredFine > cap.maxFineAmount.toNumber();
-      return {
-        joinBs,
-        curBs,
-        eligibleMonthsCount: cap.eligibleMonthsCount,
-        maxContribution: cap.maxContributionAmount.toNumber(),
-        maxFineCount: cap.maxFineCount,
-        maxFine: cap.maxFineAmount.toNumber(),
-        enteredContrib,
-        enteredFine,
-        contribExceeded,
-        fineExceeded,
-      };
-    } catch {
-      return null;
-    }
-  }, [joinDate, monthlyAmount, monthlyLevyAccumulated, monthlyLevyDue, monthlyLevyFine]);
-
   function resetForm() {
     setFullName('');
     setPhone('');
@@ -118,20 +77,6 @@ export function AddExistingMemberModal() {
     e.preventDefault();
     if (!fullName || !phone || !permanentAddress || !joinDate || !monthlyAmount) {
       setError('Please fill in all required fields marked with *');
-      return;
-    }
-
-    if (contributionGuidance?.contribExceeded) {
-      setError(
-        `Total contribution (${formatNPR(contributionGuidance.enteredContrib)}) cannot exceed ${contributionGuidance.eligibleMonthsCount} eligible month(s) since join date (${formatNPR(contributionGuidance.maxContribution)} max).`
-      );
-      return;
-    }
-
-    if (contributionGuidance?.fineExceeded) {
-      setError(
-        `Monthly levy fine (${formatNPR(contributionGuidance.enteredFine)}) cannot exceed ${contributionGuidance.maxFineCount} overdue month(s) past grace period (${formatNPR(contributionGuidance.maxFine)} max).`
-      );
       return;
     }
 
@@ -261,46 +206,12 @@ export function AddExistingMemberModal() {
                   <Badge variant="outline" className="text-[10px]">Opening Balances</Badge>
                 </div>
 
-                {contributionGuidance && (
-                  <div
-                    className={`rounded-md p-2.5 text-xs border ${
-                      contributionGuidance.contribExceeded || contributionGuidance.fineExceeded
-                        ? 'bg-destructive/10 border-destructive/30 text-destructive'
-                        : 'bg-muted/40 border-border text-muted-foreground'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 font-semibold text-foreground">
-                      {(contributionGuidance.contribExceeded || contributionGuidance.fineExceeded) ? (
-                        <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-                      ) : (
-                        <Info className="h-3.5 w-3.5 text-primary" />
-                      )}
-                      <span>
-                        Join-Date Capacity: {contributionGuidance.eligibleMonthsCount} eligible month(s) (
-                        {bsMonthName(contributionGuidance.joinBs.month)} {contributionGuidance.joinBs.year} –{' '}
-                        {bsMonthName(contributionGuidance.curBs.month)} {contributionGuidance.curBs.year} BS)
-                      </span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">
-                      <span>
-                        Max Contribution: <strong>{formatNPR(contributionGuidance.maxContribution)}</strong>
-                      </span>
-                      <span>
-                        Max Overdue Finable Months: <strong>{contributionGuidance.maxFineCount}</strong> ({formatNPR(contributionGuidance.maxFine)})
-                      </span>
-                    </div>
-                    {contributionGuidance.contribExceeded && (
-                      <p className="mt-1 font-medium text-destructive">
-                        Accumulated + Due ({formatNPR(contributionGuidance.enteredContrib)}) exceeds the maximum allowed for {contributionGuidance.eligibleMonthsCount} month(s).
-                      </p>
-                    )}
-                    {contributionGuidance.fineExceeded && (
-                      <p className="mt-1 font-medium text-destructive">
-                        Monthly Levy Fine ({formatNPR(contributionGuidance.enteredFine)}) exceeds {contributionGuidance.maxFineCount} finable month(s) past grace period.
-                      </p>
-                    )}
-                  </div>
-                )}
+                <div className="rounded-md p-2.5 text-xs border bg-muted/40 border-border text-muted-foreground flex items-start gap-2">
+                  <Info className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                  <span>
+                    Amounts entered below are recorded exactly as provided by the admin. No months or pending dues are auto-calculated from the join date.
+                  </span>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* 1. Monthly Levy Accumulated */}
